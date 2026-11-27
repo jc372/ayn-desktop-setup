@@ -1,0 +1,69 @@
+#!/bin/bash
+# sunshine-vmon — manage the Hyprland headless output that Sunshine captures.
+#
+#   sunshine-vmon ensure   create the output if missing, default mode
+#   sunshine-vmon up       size it to the Moonlight client (SUNSHINE_CLIENT_*)
+#   sunshine-vmon reset    back to the default mode
+#
+# Hyprland >= 0.5x uses the non-legacy (Lua) config parser, so `hyprctl keyword`
+# is refused ("keyword can't work with non-legacy parsers") — monitor changes
+# must go through `hyprctl eval 'hl.monitor({...})'`.
+#
+# Every path exits 0: Sunshine aborts the whole stream if a prep command fails.
+set -u
+
+NAME="${SUNSHINE_VMON_NAME:-HEADLESS-1}"
+DEFAULT_MODE="${SUNSHINE_VMON_DEFAULT:-1920x1080@60}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/sunshine-vmon"
+
+hctl() { timeout 5 hyprctl "$@" 2>/dev/null; }
+
+# hyprctl needs the instance signature; a systemd user unit does not always
+# inherit it, so fall back to the only compositor instance under $XDG_RUNTIME_DIR.
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+  inst=$(ls -1 "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr" 2>/dev/null | head -1)
+  [ -n "$inst" ] && export HYPRLAND_INSTANCE_SIGNATURE="$inst"
+fi
+
+headless_name() {
+  hctl -j monitors | jq -r '[.[] | select(.name | startswith("HEADLESS"))] | first | .name // empty'
+}
+
+ensure() {
+  local cur
+  cur=$(headless_name)
+  if [ -z "$cur" ]; then
+    hctl output create headless >/dev/null
+    sleep 0.5
+    cur=$(headless_name)
+  fi
+  [ -z "$cur" ] && return 0
+  NAME="$cur"
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  echo "$NAME" > "$STATE_DIR/name" 2>/dev/null
+  hctl eval "hl.monitor({ output = \"$NAME\", mode = \"$DEFAULT_MODE\", position = \"auto\", scale = 1 })" >/dev/null
+}
+
+set_mode() {
+  local mode="$1"
+  ensure
+  hctl eval "hl.monitor({ output = \"$NAME\", mode = \"$mode\", position = \"auto\", scale = 1 })" >/dev/null
+  echo "sunshine-vmon: $NAME -> $mode"
+}
+
+case "${1:-}" in
+  ensure) ensure ;;
+  up)
+    w=${SUNSHINE_CLIENT_WIDTH:-1920}
+    h=${SUNSHINE_CLIENT_HEIGHT:-1080}
+    f=${SUNSHINE_CLIENT_FPS:-60}
+    set_mode "${w}x${h}@${f}"
+    ;;
+  reset) set_mode "$DEFAULT_MODE" ;;
+  status)
+    ensure
+    hctl -j monitors | jq -r --arg n "$NAME" '.[] | select(.name == $n) | "\(.name) \(.width)x\(.height)@\(.refreshRate|round)"'
+    ;;
+  *) echo "usage: $0 {ensure|up|reset|status}" >&2 ;;
+esac
+exit 0
