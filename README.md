@@ -2,7 +2,8 @@
 
 > Status 2026-11-27: this box is being reimaged to CachyOS — see
 > [docs/WHY-BACK-TO-CACHYOS.md](docs/WHY-BACK-TO-CACHYOS.md) for why, and what
-> still applies on KDE.
+> still applies on KDE — for the Plasma + virtual-monitor streaming setup see
+> [docs/CACHYOS-KDE.md](docs/CACHYOS-KDE.md) and `install-kde-streaming.sh`.
 
 Reproducible remote access + thermal telemetry for the **ayn** workstation
 (ASUS Z890 AYW GAMING WIFI W, Core Ultra / Arrow Lake-S, GTX 1070, Thermalright
