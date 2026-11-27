@@ -135,16 +135,34 @@ if [ "$DO_SUNSHINE" -eq 1 ]; then
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 600 "$FILES/sunshine.conf" \
           "$TARGET_HOME/.config/sunshine/sunshine.conf"
 
+  # virtual monitor: a Hyprland headless output that Sunshine captures instead
+  # of the physical display, sized per client by the global prep-cmd
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/sunshine-vmon" \
+          "$TARGET_HOME/.local/bin/sunshine-vmon"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-vmon.service" \
+          "$TARGET_HOME/.config/systemd/user/sunshine-vmon.service"
+  if [ ! -f "$TARGET_HOME/.config/sunshine/apps.json" ]; then
+    install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" \
+            "$TARGET_HOME/.config/sunshine/apps.json"
+  else
+    echo "    apps.json already exists — left as is (it needs the sunshine-vmon prep-cmd)"
+  fi
+
   unit=app-dev.lizardbyte.app.Sunshine.service
   wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants"
   install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$wants"
   ln -sfn "/usr/lib/systemd/user/$unit" "$wants/$unit"
   chown -h "$TARGET_USER:$TARGET_USER" "$wants/$unit"
+  ln -sfn "$TARGET_HOME/.config/systemd/user/sunshine-vmon.service" "$wants/sunshine-vmon.service"
+  chown -h "$TARGET_USER:$TARGET_USER" "$wants/sunshine-vmon.service"
   if [ -S "/run/user/$TARGET_UID/bus" ]; then
     user_systemctl daemon-reload
     user_systemctl enable "$unit" >/dev/null 2>&1 || true
+    user_systemctl enable sunshine-vmon.service >/dev/null 2>&1 || true
   fi
   echo "    enabled for $TARGET_USER's graphical session (starts at next login)"
+  echo "    virtual monitor: HEADLESS-1 created at session start, resized per client"
 fi
 
 # ---- 7. data drive -------------------------------------------------------

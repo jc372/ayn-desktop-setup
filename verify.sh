@@ -148,6 +148,17 @@ if pacman -Q sunshine >/dev/null 2>&1; then
   wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
   [ -L "$wants" ] && ok "unit wired into $TARGET_USER's graphical session" || bad "sunshine unit not wired into graphical-session.target"
   ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || note "web UI not listening yet (starts with the desktop session)"
+
+  echo "[sunshine virtual monitor]"
+  if as_user "$TARGET_HOME/.local/bin/sunshine-vmon" status 2>/dev/null | grep -q '^HEADLESS'; then
+    ok "virtual monitor: $(as_user "$TARGET_HOME/.local/bin/sunshine-vmon" status 2>/dev/null)"
+  else
+    bad "no HEADLESS output (sunshine-vmon ensure failed)"
+  fi
+  grep -q '^output_name *= *HEADLESS' "$TARGET_HOME/.config/sunshine/sunshine.conf" 2>/dev/null \
+    && ok "sunshine captures the headless output" || note "output_name not set to HEADLESS-* — streams mirror the physical monitor"
+  [ -L "$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/sunshine-vmon.service" ] \
+    && ok "vmon unit wired into the graphical session" || bad "sunshine-vmon.service not wired in"
 else
   bad "sunshine not installed"
 fi

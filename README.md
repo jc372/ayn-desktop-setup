@@ -13,6 +13,7 @@ CachyOS/KDE.
 | SSH | key login as `hermes` from the Hermes host | `sshd` + key in `authorized_keys` |
 | Tailnet | node `ayn`, reachable off-LAN | `tailscaled` + `ufw allow in on tailscale0` |
 | Sunshine | Moonlight game streaming, auto-starts with the desktop | user unit `app-dev.lizardbyte.app.Sunshine.service`, `capture=wlr`, `encoder=vaapi` |
+| Virtual monitor | streams a private headless desktop instead of mirroring the ultrawide | Hyprland `HEADLESS-1` output + `output_name` + per-client resize |
 | Cooler | Thermalright ARGB ring on `0416:8001`, temp-linked | `trcc` 9.12.2 + `trcc-daemon` user unit + `trcc` group |
 | Board fans | real RPM (`nct6799`) instead of `0 rpm` | `nct6775` with `acpi_enforce_resources=lax` |
 | Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
@@ -33,6 +34,34 @@ sudo tailscale up --hostname ayn
 Then log out and back in as the desktop user: Sunshine starts with the graphical
 session and the `ayn.thermal` widget appears in the bar. First visit to
 `https://ayn:47990` asks you to create the web credentials.
+
+## Virtual monitor
+
+Sunshine captures a Hyprland **headless output**, not the physical 5120x1440 panel:
+
+    hyprctl output create headless            # once, at session start
+    hyprctl eval 'hl.monitor({ output = "HEADLESS-1", mode = "<w>x<h>@<fps>",
+                               position = "auto", scale = 1 })'
+
+`~/.local/bin/sunshine-vmon` does that (`ensure` / `up` / `reset` / `status`) and
+`sunshine-vmon.service` runs `ensure` from `graphical-session.target`.
+`sunshine.conf` sets `output_name = HEADLESS-1`, and the global `prep-cmd` in
+`apps.json` calls `sunshine-vmon up` before a stream (Sunshine exports
+`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) and `reset` after it, so every Moonlight
+client gets a monitor at its own resolution.
+
+Two Hyprland-specific traps:
+
+- `hyprctl keyword monitor ...` is refused on the Lua parser
+  ("keyword can't work with non-legacy parsers") — use `hyprctl eval 'hl.monitor({...})'`.
+- A headless output has an empty description, so Sunshine logs
+  `[wlgrab] Selected monitor [] for streaming`. That is not a failure: pointing
+  `output_name` at the physical panel prints its description instead
+  (`Selected monitor [Microstep MPG 491C OLED (DP-6)]`), which is how to tell the
+  two apart.
+
+The physical monitor stays on and usable; the stream is a separate virtual
+desktop. Revert with `output_name = DP-6` in sunshine.conf if you want mirroring.
 
 ## Boot behaviour
 
