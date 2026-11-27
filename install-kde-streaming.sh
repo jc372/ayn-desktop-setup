@@ -72,7 +72,14 @@ install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/vkms-output.service" 
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/lock-at-boot.service" "$TARGET_HOME/.config/systemd/user/"
 
 # ---- 3. Sunshine -----------------------------------------------------------
-log "sunshine: capture the virtual monitor"
+log "sunshine: KWin capture backend + virtual-monitor app"
+# krfb-virtualmonitor creates a real KWin output; Sunshine's kwin backend captures it
+# over PipeWire. This is the mechanism that works on KDE (verified against the Legion
+# setup): capture = kwin, and the "Virtual Monitor" app swaps the virtual output in
+# for the duration of the stream.
+pacman -S --needed --noconfirm krfb jq >/dev/null || echo "    !! install krfb/jq by hand"
+install -m 755 -o root -g root "$FILES/sunshine-vmon-start" /usr/local/bin/sunshine-vmon-start
+install -m 755 -o root -g root "$FILES/sunshine-vmon-stop"  /usr/local/bin/sunshine-vmon-stop
 SUNSHINE_UNIT=app-dev.lizardbyte.app.Sunshine.service
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/sunshine"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-kde.conf" "$TARGET_HOME/.config/sunshine/sunshine.conf"

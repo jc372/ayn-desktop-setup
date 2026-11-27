@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# sunshine-vmon-stop -- undo hook for the "Virtual Monitor" app.
+# Restores output_name, tears the virtual output down, re-enables the physicals from
+# the snapshot, and re-pins the Plasma panel to the physical screen.
+set -u
+
+RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+LOG="$RT/sunshine-vmon.log"
+CONF="$HOME/.config/sunshine/sunshine.conf"
+STATE="$RT/sunshine-vmon-layout.json"
+NAME="sunshine-vmon"
+VOUT="Virtual-$NAME"
+STREAM_CONNECTOR="${STREAM_CONNECTOR:-DP-3}"
+
+note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG" 2>/dev/null; logger -t sunshine-vmon -- "$*" 2>/dev/null; }
+
+note "stop: restoring"
+
+# sunshine back to the panel before the output disappears
+if [ -f "$CONF" ]; then
+  sed -i '/^output_name[[:space:]]*=/d' "$CONF"
+  printf 'output_name = %s\n' "$STREAM_CONNECTOR" >> "$CONF"
+  note "output_name restored to $STREAM_CONNECTOR"
+fi
+
+# tear the virtual output down first: KWin must never see zero enabled outputs
+pkill -f "krfb-virtualmonitor.*--name $NAME" 2>/dev/null
+sleep 1
+
+# re-enable every output the snapshot had enabled
+if [ -f "$STATE" ]; then
+  jq -r --arg v "$VOUT" '.outputs[] | select(.name != $v and .enabled == true) | .name' "$STATE" 2>/dev/null |
+    while read -r out; do
+      [ -n "$out" ] || continue
+      kscreen-doctor "output.${out}.enable" >>"$LOG" 2>&1
+      note "enabled $out"
+      sleep 0.3
+    done
+  rm -f "$STATE"
+else
+  kscreen-doctor "output.${STREAM_CONNECTOR}.enable" >>"$LOG" 2>&1
+fi
+kscreen-doctor "output.${STREAM_CONNECTOR}.priority.1" >>"$LOG" 2>&1
+sleep 1
+
+# put the panel back on the widest (physical) screen, full width
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+var n=screenCount,t=0,w=0;for(var s=0;s<n;s++){var g=screenGeometry(s);if(g.width>w){w=g.width;t=s;}}
+var ps=panels();for(var i=0;i<ps.length;i++){ps[i].screen=t;ps[i].location="bottom";ps[i].lengthMode="fill";ps[i].height=44;}' >/dev/null 2>&1
+
+note "stop: done"

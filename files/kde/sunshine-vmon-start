@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# sunshine-vmon-start -- Sunshine prep hook for the "Virtual Monitor" app.
+#
+# Creates a KWin virtual output at the Moonlight client's resolution and makes it the
+# only enabled output, so the pointer, focus and window placement all live on the
+# screen that is being streamed. Sunshine captures it through its kwin backend
+# (KWin ScreenCast over PipeWire) -- capture = kwin in sunshine.conf.
+#
+# Adapted from the Legion setup (same mechanism, verified there). One addition: the
+# Plasma panel is explicitly re-pinned, because plasmashell re-flows its panel onto
+# whatever screen exists and clamps its length to that screen's width.
+set -u
+
+RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+LOG="$RT/sunshine-vmon.log"
+CONF="$HOME/.config/sunshine/sunshine.conf"
+STATE="$RT/sunshine-vmon-layout.json"
+NAME="sunshine-vmon"
+VOUT="Virtual-$NAME"
+STREAM_CONNECTOR="${STREAM_CONNECTOR:-DP-3}"
+
+note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG" 2>/dev/null; logger -t sunshine-vmon -- "$*" 2>/dev/null; }
+
+W="${SUNSHINE_CLIENT_WIDTH:-1920}"
+H="${SUNSHINE_CLIENT_HEIGHT:-1080}"
+FPS="${SUNSHINE_CLIENT_FPS%.*}"
+FPS="${FPS:-60}"
+FPS_MHZ=$(( FPS * 1000 ))
+RES="${W}x${H}"
+
+note "start: client ${RES}@${FPS} -> ${VOUT}"
+
+# snapshot the pre-stream layout so the undo step can put it back
+kscreen-doctor --json 2>/dev/null > "$STATE"
+
+# create the virtual output
+pkill -f "krfb-virtualmonitor.*--name $NAME" 2>/dev/null
+sleep 0.3
+krfb-virtualmonitor --resolution "$RES" --name "$NAME" --password vmon --port 5905 >>"$LOG" 2>&1 &
+for _ in $(seq 1 40); do
+  if kscreen-doctor --json 2>/dev/null | jq -e --arg v "$VOUT" '.outputs[] | select(.name==$v)' >/dev/null 2>&1; then
+    note "output registered: $VOUT"; break
+  fi
+  sleep 0.5
+done
+if ! kscreen-doctor --json 2>/dev/null | jq -e --arg v "$VOUT" '.outputs[] | select(.name==$v)' >/dev/null 2>&1; then
+  note "ERROR: $VOUT never appeared in kscreen; physicals untouched"
+  exit 1
+fi
+
+# exact client refresh, enable, primary
+kscreen-doctor "output.${VOUT}.addCustomMode.${W}.${H}.${FPS_MHZ}.full" >>"$LOG" 2>&1
+kscreen-doctor "output.${VOUT}.enable" "output.${VOUT}.priority.1" >>"$LOG" 2>&1
+sleep 1
+
+# take every other (physical) output out of the way
+kscreen-doctor --json 2>/dev/null |
+  jq -r --arg v "$VOUT" '.outputs[] | select(.name != $v and .enabled == true) | .name' |
+  while read -r out; do
+    [ -n "$out" ] || continue
+    kscreen-doctor "output.${out}.disable" >>"$LOG" 2>&1
+    note "disabled $out"
+    sleep 0.3
+  done
+
+# point sunshine at it
+sed -i '/^output_name[[:space:]]*=/d' "$CONF"
+printf 'output_name = %s\n' "$VOUT" >> "$CONF"
+note "output_name set to $VOUT"
+
+# put the panel on the streamed screen (plasmashell re-flows it there anyway; making
+# it explicit keeps it full-width and on the bottom edge)
+qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+var ps=panels();for(var i=0;i<ps.length;i++){ps[i].screen=0;ps[i].location="bottom";ps[i].lengthMode="fill";ps[i].height=44;}' >/dev/null 2>&1
+
+note "start: done"
