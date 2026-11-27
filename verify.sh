@@ -45,6 +45,21 @@ else
   bad "no /mnt/data entry in /etc/fstab — will not mount after reboot"
 fi
 
+echo "[session: autologin + lock]"
+if grep -ql "User=$TARGET_USER" /etc/sddm.conf.d/*.conf 2>/dev/null; then
+  ok "sddm autologin for $TARGET_USER ($(grep -h '^Session=' /etc/sddm.conf.d/*.conf 2>/dev/null | tail -1))"
+else
+  bad "no sddm autologin for $TARGET_USER — the box boots to a greeter and Sunshine stays down"
+fi
+lock_wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/omarchy-lock-at-boot.service"
+[ -L "$lock_wants" ] && ok "lock-at-boot wired into the graphical session" || bad "lock-at-boot unit not wired in"
+[ -x /usr/local/bin/omarchy-lock-at-boot ] && ok "lock-at-boot helper installed" || bad "lock-at-boot helper missing"
+if loginctl show-session "$(loginctl list-sessions --no-legend | awk -v u="$TARGET_USER" '$3==u && $4=="seat0"{print $1}' | head -1)" -p LockedHint 2>/dev/null | grep -q 'LockedHint=yes'; then
+  ok "session is currently locked"
+else
+  note "session not locked right now (locks after an autologin boot, or on idle)"
+fi
+
 echo "[ssh]"
 systemctl is-active --quiet sshd && ok "sshd active" || bad "sshd not active"
 ss -tlnH 'sport = :22' | grep -q . && ok "listening on :22" || bad "nothing listening on :22"
@@ -108,11 +123,11 @@ if [ -x "$plugin/thermals.sh" ]; then
 else
   bad "thermals.sh missing"
 fi
-[ -f "$plugin/Thermal.qml" ] && ok "bar widget present" || bad "Thermal.qml missing"
-if jq -e '.bar.layout.right[]? | select(.id == "ayn.thermal")' "$TARGET_HOME/.config/omarchy/shell.json" >/dev/null 2>&1; then
-  ok "bar widget registered in shell.json"
+[ -f "$plugin/Thermal.qml" ] && ok "bar widget files present" || bad "Thermal.qml missing"
+if jq -e '(.bar.layout // {}) | to_entries[] | .value[]? | select(.id == "ayn.thermal")' "$TARGET_HOME/.config/omarchy/shell.json" >/dev/null 2>&1; then
+  ok "bar widget live in the bar"
 else
-  bad "bar widget not in shell.json"
+  note "bar widget installed but not in the bar (enable: omarchy plugin enable ayn.thermal right)"
 fi
 if pgrep -u "$TARGET_USER" -c quickshell >/dev/null 2>&1; then
   ok "quickshell running for $TARGET_USER — widget is live"

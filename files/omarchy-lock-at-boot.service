@@ -1,0 +1,13 @@
+[Unit]
+Description=Lock the desktop after an unattended (autologin) boot
+Documentation=file:///mnt/data/rebuild/RESTORE.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/omarchy-lock-at-boot
+TimeoutStartSec=90
+
+[Install]
+WantedBy=graphical-session.target

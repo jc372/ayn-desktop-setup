@@ -12,12 +12,16 @@ TRCC_VERSION="${TRCC_VERSION:-9.12.2}"
 TARGET_USER=""
 DO_SUNSHINE=1
 DO_TRCC=1
+DO_AUTOLOGIN=1
+DO_WIDGET=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --user) TARGET_USER="$2"; shift 2 ;;
     --skip-sunshine) DO_SUNSHINE=0; shift ;;
     --skip-trcc) DO_TRCC=0; shift ;;
+    --no-autologin) DO_AUTOLOGIN=0; shift ;;
+    --widget) DO_WIDGET=1; shift ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -167,10 +171,38 @@ else
   warn "no filesystem with LABEL=$DATA_LABEL found — skipping (set DATA_LABEL=... to override)"
 fi
 
-# ---- 8. bar widget (Omarchy / quickshell) --------------------------------
+# ---- 8. autologin + lock on boot ----------------------------------------
+if [ "$DO_AUTOLOGIN" -eq 1 ]; then
+  log "autologin ($TARGET_USER) + lock on boot"
+  SESSION_NAME="${SESSION_NAME:-hyprland-uwsm}"
+  [ -f "/usr/share/wayland-sessions/$SESSION_NAME.desktop" ] || SESSION_NAME=hyprland
+  install -d -m 755 /etc/sddm.conf.d
+  sed -e "s/^User=.*/User=$TARGET_USER/" -e "s/^Session=.*/Session=$SESSION_NAME/" \
+      "$FILES/sddm-30-autologin.conf" > /etc/sddm.conf.d/30-autologin.conf
+  chmod 644 /etc/sddm.conf.d/30-autologin.conf
+  echo "    /etc/sddm.conf.d/30-autologin.conf: User=$TARGET_USER Session=$SESSION_NAME"
+
+  install -o root -g root -m 755 "$FILES/omarchy-lock-at-boot" /usr/local/bin/omarchy-lock-at-boot
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/omarchy-lock-at-boot.service" \
+          "$TARGET_HOME/.config/systemd/user/omarchy-lock-at-boot.service"
+  wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$wants"
+  ln -sfn "$TARGET_HOME/.config/systemd/user/omarchy-lock-at-boot.service" "$wants/omarchy-lock-at-boot.service"
+  chown -h "$TARGET_USER:$TARGET_USER" "$wants/omarchy-lock-at-boot.service"
+  if [ -S "/run/user/$TARGET_UID/bus" ]; then
+    user_systemctl daemon-reload
+    user_systemctl enable omarchy-lock-at-boot.service >/dev/null 2>&1 || true
+  fi
+  echo "    lock-at-boot enabled: an autologin session locks ~8s after the session starts"
+  echo "    (a manual login later than 5 min after boot is not locked)"
+fi
+
+# ---- 9. bar widget (Omarchy / quickshell) --------------------------------
 if [ -d /usr/share/omarchy ]; then
   log "quickshell bar widget (ayn.thermal)"
   plugdir="$TARGET_HOME/.config/omarchy/plugins/ayn-thermal"
+  WIDGET_WAS_PRESENT=0
+  [ -d "$plugdir" ] && WIDGET_WAS_PRESENT=1
   install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$plugdir"
   for f in manifest.json Thermal.qml thermals.sh; do
     install -o "$TARGET_USER" -g "$TARGET_USER" -m $( [ "$f" = thermals.sh ] && echo 755 || echo 644 ) \
@@ -178,7 +210,9 @@ if [ -d /usr/share/omarchy ]; then
   done
 
   shelljson="$TARGET_HOME/.config/omarchy/shell.json"
-  if [ -f "$shelljson" ]; then
+  if [ "$WIDGET_WAS_PRESENT" -eq 1 ] && [ "$DO_WIDGET" -eq 0 ]; then
+    echo "    already installed — leaving the bar layout alone (use --widget to force it back)"
+  elif [ -f "$shelljson" ]; then
     tmp=$(mktemp)
     jq 'if ((.bar.layout.right // []) | any(.id == "ayn.thermal")) then .
         else .bar.layout.right = ((.bar.layout.right // []) + [{id: "ayn.thermal", showFan: true}]) end' \

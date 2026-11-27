@@ -1,0 +1,21 @@
+#!/bin/bash
+# Lock the desktop when the session belongs to an unattended boot (autologin),
+# so a rebooted machine comes back reachable — Sunshine and the tailnet stay up —
+# but with the session locked.
+#
+# Manual logins are left alone: if the session started more than 5 minutes after
+# boot, someone typed a password and probably does not want to be locked out.
+# Pass --force to lock regardless (used for testing).
+set -u
+
+if [[ ${1:-} != "--force" ]]; then
+  up=$(cut -d. -f1 /proc/uptime)
+  if (( up > 300 )); then
+    echo "uptime ${up}s > 300s — interactive login, not locking"
+    exit 0
+  fi
+fi
+
+# Give the shell, bar and lock surface time to exist.
+sleep 8
+exec /usr/share/omarchy/bin/omarchy-system-lock
