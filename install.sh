@@ -3,6 +3,7 @@
 # thermal telemetry from scratch on Arch derivatives (Omarchy / CachyOS / EndeavourOS).
 #
 # Usage:  sudo ./install.sh [--user jc] [--skip-sunshine] [--skip-trcc]
+#                              [--autologin] [--widget]
 # Idempotent: safe to re-run; each step reports what it did.
 set -euo pipefail
 
@@ -12,7 +13,7 @@ TRCC_VERSION="${TRCC_VERSION:-9.12.2}"
 TARGET_USER=""
 DO_SUNSHINE=1
 DO_TRCC=1
-DO_AUTOLOGIN=1
+DO_AUTOLOGIN=0   # opt-in: autologin is what forces other users to log this one out
 DO_WIDGET=0
 
 while [ $# -gt 0 ]; do
@@ -20,6 +21,7 @@ while [ $# -gt 0 ]; do
     --user) TARGET_USER="$2"; shift 2 ;;
     --skip-sunshine) DO_SUNSHINE=0; shift ;;
     --skip-trcc) DO_TRCC=0; shift ;;
+    --autologin) DO_AUTOLOGIN=1; shift ;;
     --no-autologin) DO_AUTOLOGIN=0; shift ;;
     --widget) DO_WIDGET=1; shift ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
@@ -128,41 +130,61 @@ if [ "$DO_TRCC" -eq 1 ]; then
   run_user trcc daemon-status 2>/dev/null | head -1 || true
 fi
 
-# ---- 6. Sunshine ----------------------------------------------------------
+# ---- 6. Sunshine on an always-on headless remote desktop -----------------
+# Sunshine captures a compositor. Hyprland cannot start without KMS (Aquamarine
+# aborts: "CBackend::create() failed"), so a headless Hyprland is impossible;
+# sway with WLR_BACKENDS=headless renders without DRM or a seat. The remote
+# desktop is therefore sway: it coexists with whoever is at the physical machine
+# and keeps working when they log in or out.
 if [ "$DO_SUNSHINE" -eq 1 ]; then
-  log "sunshine"
+  log "sunshine (headless remote desktop)"
+  pacman -Q sway >/dev/null 2>&1 || pacman -S --needed --noconfirm sway >/dev/null \
+    || die "sway is required for the headless remote desktop"
+
   install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 700 "$TARGET_HOME/.config/sunshine"
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 600 "$FILES/sunshine.conf" \
           "$TARGET_HOME/.config/sunshine/sunshine.conf"
 
-  # virtual monitor: a Hyprland headless output that Sunshine captures instead
-  # of the physical display, sized per client by the global prep-cmd
-  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
-  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/sunshine-vmon" \
-          "$TARGET_HOME/.local/bin/sunshine-vmon"
-  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-vmon.service" \
-          "$TARGET_HOME/.config/systemd/user/sunshine-vmon.service"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 \
+          "$TARGET_HOME/.config/sway" "$TARGET_HOME/.local/bin" \
+          "$TARGET_HOME/.local/state" "$TARGET_HOME/.config/systemd/user"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sway-remote.conf" \
+          "$TARGET_HOME/.config/sway/remote.conf"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/remote-desktop" \
+          "$TARGET_HOME/.local/bin/remote-desktop"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/remote-resize" \
+          "$TARGET_HOME/.local/bin/remote-resize"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/remote-desktop.service" \
+          "$TARGET_HOME/.config/systemd/user/remote-desktop.service"
   if [ ! -f "$TARGET_HOME/.config/sunshine/apps.json" ]; then
     install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" \
             "$TARGET_HOME/.config/sunshine/apps.json"
   else
-    echo "    apps.json already exists — left as is (it needs the sunshine-vmon prep-cmd)"
+    echo "    apps.json already exists — left as is (prep-cmd should call remote-resize)"
   fi
 
-  unit=app-dev.lizardbyte.app.Sunshine.service
+  # exactly one Sunshine per user: two instances collide on 47990 and only one
+  # of them can own the advertised name
   wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants"
-  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$wants"
-  ln -sfn "/usr/lib/systemd/user/$unit" "$wants/$unit"
-  chown -h "$TARGET_USER:$TARGET_USER" "$wants/$unit"
-  ln -sfn "$TARGET_HOME/.config/systemd/user/sunshine-vmon.service" "$wants/sunshine-vmon.service"
-  chown -h "$TARGET_USER:$TARGET_USER" "$wants/sunshine-vmon.service"
+  if [ -e "$wants/app-dev.lizardbyte.app.Sunshine.service" ]; then
+    rm -f "$wants/app-dev.lizardbyte.app.Sunshine.service"
+    echo "    removed the graphical-session Sunshine unit (it would collide on 47990)"
+  fi
+  rm -f "$wants/sunshine-vmon.service"
+
   if [ -S "/run/user/$TARGET_UID/bus" ]; then
     user_systemctl daemon-reload
-    user_systemctl enable "$unit" >/dev/null 2>&1 || true
-    user_systemctl enable sunshine-vmon.service >/dev/null 2>&1 || true
+    user_systemctl disable --now app-dev.lizardbyte.app.Sunshine.service >/dev/null 2>&1 || true
+    user_systemctl disable --now sunshine-vmon.service >/dev/null 2>&1 || true
+    user_systemctl enable remote-desktop.service >/dev/null 2>&1 || true
+    user_systemctl restart remote-desktop.service >/dev/null 2>&1 || true
+    echo "    remote-desktop.service restarted"
+  else
+    echo "    no user manager for $TARGET_USER yet — enable at first login:"
+    echo "      systemctl --user enable --now remote-desktop.service"
   fi
-  echo "    enabled for $TARGET_USER's graphical session (starts at next login)"
-  echo "    virtual monitor: HEADLESS-1 created at session start, resized per client"
+  echo "    remote desktop is independent of the graphical session (enabled at default.target)"
+  echo "    capture: sway headless HEADLESS-1 -> VAAPI on the Intel iGPU"
 fi
 
 # ---- 7. data drive -------------------------------------------------------

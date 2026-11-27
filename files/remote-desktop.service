@@ -1,0 +1,16 @@
+[Unit]
+Description=headless remote desktop (sway + Sunshine)
+Documentation=https://github.com/jc372/ayn-desktop-setup
+# deliberately NOT graphical-session.target: this desktop does not depend on,
+# and must not compete with, the session on the physical seat
+After=default.target
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+ExecStart=%h/.local/bin/remote-desktop
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

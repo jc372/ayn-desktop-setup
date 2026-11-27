@@ -45,21 +45,19 @@ else
   bad "no /mnt/data entry in /etc/fstab — will not mount after reboot"
 fi
 
-echo "[session: autologin + lock]"
+echo "[session: login behaviour]"
 if grep -ql "User=$TARGET_USER" /etc/sddm.conf.d/*.conf 2>/dev/null; then
   ok "sddm autologin for $TARGET_USER ($(grep -h '^Session=' /etc/sddm.conf.d/*.conf 2>/dev/null | tail -1))"
+  note "autologin is what forces other users to log you out — remove 30-autologin.conf for shared use"
 else
-  bad "no sddm autologin for $TARGET_USER — the box boots to a greeter and Sunshine stays down"
+  ok "no autologin: the box boots to the SDDM greeter, any user can log in"
 fi
 lock_wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/omarchy-lock-at-boot.service"
-[ -L "$lock_wants" ] && ok "lock-at-boot wired into the graphical session" || bad "lock-at-boot unit not wired in"
-[ -x /usr/local/bin/omarchy-lock-at-boot ] && ok "lock-at-boot helper installed" || bad "lock-at-boot helper missing"
-lockstate=$(as_user omarchy-shell lock status 2>/dev/null || true)
-case "$lockstate" in
-  *'"locked":true'*)  ok "session is currently locked" ;;
-  *'"locked":false'*) note "session unlocked right now (autologin boots lock ~8s after the session starts)" ;;
-  *)                  note "lock state unknown (shell not running for $TARGET_USER)" ;;
-esac
+if [ -L "$lock_wants" ]; then
+  [ -x /usr/local/bin/omarchy-lock-at-boot ] && ok "lock-at-boot wired in (autologin mode)" || bad "lock-at-boot unit wired but helper missing"
+else
+  note "lock-at-boot not installed (only needed together with autologin)"
+fi
 
 echo "[ssh]"
 systemctl is-active --quiet sshd && ok "sshd active" || bad "sshd not active"
@@ -136,7 +134,7 @@ else
   note "no quickshell process for $TARGET_USER (log in to load the widget)"
 fi
 
-echo "[sunshine]"
+echo "[sunshine: headless remote desktop]"
 if pacman -Q sunshine >/dev/null 2>&1; then
   ok "sunshine $(pacman -Q sunshine | awk '{print $2}')"
   conf="$TARGET_HOME/.config/sunshine/sunshine.conf"
@@ -145,20 +143,40 @@ if pacman -Q sunshine >/dev/null 2>&1; then
   else
     bad "sunshine.conf missing"
   fi
-  wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
-  [ -L "$wants" ] && ok "unit wired into $TARGET_USER's graphical session" || bad "sunshine unit not wired into graphical-session.target"
-  ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || note "web UI not listening yet (starts with the desktop session)"
+  grep -q '^system_tray *= *false' "$conf" 2>/dev/null \
+    && ok "system_tray off (a failed tray is fatal in a headless session)" \
+    || bad "system_tray not disabled — sunshine exits with 'System tray is not initialized'"
+  grep -q '^output_name *= *HEADLESS' "$conf" 2>/dev/null \
+    && ok "captures the headless output" || note "output_name not HEADLESS-* — streams will mirror the physical monitor"
+  legacy="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
+  [ -e "$legacy" ] && bad "a graphical-session Sunshine unit is still wired in (port 47990 collision)" \
+                   || ok "no competing graphical-session Sunshine unit"
 
-  echo "[sunshine virtual monitor]"
-  if as_user "$TARGET_HOME/.local/bin/sunshine-vmon" status 2>/dev/null | grep -q '^HEADLESS'; then
-    ok "virtual monitor: $(as_user "$TARGET_HOME/.local/bin/sunshine-vmon" status 2>/dev/null)"
+  echo "[remote desktop: sway headless]"
+  pacman -Q sway >/dev/null 2>&1 && ok "sway $(pacman -Q sway | awk '{print $2}')" || bad "sway not installed"
+  [ -L "$TARGET_HOME/.config/systemd/user/default.target.wants/remote-desktop.service" ] \
+    && ok "remote-desktop.service enabled at default.target (login-independent)" \
+    || bad "remote-desktop.service not enabled — the remote desktop will not come up by itself"
+  if pgrep -u "$TARGET_USER" -f "sway -c .*remote.conf" >/dev/null; then
+    ok "headless sway running (pid $(pgrep -u "$TARGET_USER" -f "sway -c .*remote.conf" | head -1))"
   else
-    bad "no HEADLESS output (sunshine-vmon ensure failed)"
+    bad "headless sway not running"
   fi
-  grep -q '^output_name *= *HEADLESS' "$TARGET_HOME/.config/sunshine/sunshine.conf" 2>/dev/null \
-    && ok "sunshine captures the headless output" || note "output_name not set to HEADLESS-* — streams mirror the physical monitor"
-  [ -L "$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/sunshine-vmon.service" ] \
-    && ok "vmon unit wired into the graphical session" || bad "sunshine-vmon.service not wired in"
+  mode=$(as_user "$TARGET_HOME/.local/bin/remote-resize" status 2>/dev/null | tr -d '\r')
+  [ -n "$mode" ] && ok "output: $mode" || bad "remote-resize could not read HEADLESS-1"
+  as_user systemctl --user is-active remote-desktop.service 2>/dev/null | grep -q '^active' \
+    && ok "remote-desktop.service active" || bad "remote-desktop.service not active"
+  ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || bad "nothing listening on :47990"
+  code=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:47990/ 2>/dev/null)
+  case "$code" in 401|200) ok "web UI answers ($code, auth required)" ;; *) bad "web UI not answering (got '$code')" ;; esac
+  if avahi-browse -rtp _nvstream._tcp 2>/dev/null | grep -q ayn; then
+    ok "advertising _nvstream._tcp as ayn"
+  else
+    note "not advertising on _nvstream._tcp (mDNS) — Moonlight needs the host added by IP"
+  fi
+  grep -q 'Selected monitor' "$TARGET_HOME/.local/state/remote-desktop.log" 2>/dev/null \
+    && ok "capture target: $(grep -h 'Selected monitor' "$TARGET_HOME/.local/state/remote-desktop.log" | tail -1 | sed 's/.*\[wlgrab\] //')" \
+    || note "no capture line yet (no stream attempted since start)"
 else
   bad "sunshine not installed"
 fi

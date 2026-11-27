@@ -3,27 +3,14 @@
     "PATH": "$(PATH):$(HOME)/.local/bin"
   },
   "prep-cmd": [
-    {
-      "do": "sunshine-vmon up",
-      "undo": "sunshine-vmon reset"
-    }
+    { "do": "remote-resize up", "undo": "remote-resize reset" }
   ],
   "apps": [
-    {
-      "name": "Desktop",
-      "image-path": "desktop.png"
-    },
+    { "name": "Desktop", "image-path": "desktop.png" },
     {
       "name": "Steam Big Picture",
-      "detached": [
-        "setsid steam steam://open/bigpicture"
-      ],
-      "prep-cmd": [
-        {
-          "do": "",
-          "undo": "setsid steam steam://close/bigpicture"
-        }
-      ],
+      "detached": [ "setsid steam -gamepadui" ],
+      "prep-cmd": [ { "do": "", "undo": "setsid steam -shutdown" } ],
       "image-path": "steam.png"
     }
   ]

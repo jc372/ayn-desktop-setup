@@ -12,14 +12,14 @@ CachyOS/KDE.
 |---|---|---|
 | SSH | key login as `hermes` from the Hermes host | `sshd` + key in `authorized_keys` |
 | Tailnet | node `ayn`, reachable off-LAN | `tailscaled` + `ufw allow in on tailscale0` |
-| Sunshine | Moonlight game streaming, auto-starts with the desktop | user unit `app-dev.lizardbyte.app.Sunshine.service`, `capture=wlr`, `encoder=vaapi` |
-| Virtual monitor | streams a private headless desktop instead of mirroring the ultrawide | Hyprland `HEADLESS-1` output + `output_name` + per-client resize |
+| Sunshine | Moonlight game streaming that works whether anyone is logged in or not | user unit `remote-desktop.service` (headless sway + Sunshine), `capture=wlr`, `encoder=vaapi` |
+| Remote desktop | a private desktop, never the physical monitor, independent of who is logged in | sway `WLR_BACKENDS=headless` on `HEADLESS-1` + `remote-resize` per client |
 | Cooler | Thermalright ARGB ring on `0416:8001`, temp-linked | `trcc` 9.12.2 + `trcc-daemon` user unit + `trcc` group |
 | Board fans | real RPM (`nct6799`) instead of `0 rpm` | `nct6775` with `acpi_enforce_resources=lax` |
 | Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
 | GPU | GTX 1070 usable via `prime-run`, Intel iGPU does encoding | `nvidia-580xx` + `nvidia-prime` |
 | Data drive | `LABEL=Data` ext4 auto-mounted at `/mnt/data` on every boot, and visible in Files | `/etc/fstab` entry with `nofail` + `x-gvfs-show` |
-| Boot | boots straight into the desktop and locks itself, so the session (and Sunshine) is always up | SDDM autologin + `omarchy-lock-at-boot` user unit |
+| Boot | greeter, so any household user can log in; streaming does not depend on it | SDDM (autologin + lock remain available with `--autologin`) |
 
 ## Quick start
 
@@ -44,70 +44,74 @@ hidden — `gio mount -l` shows only bare drives. The fix is `x-gvfs-show` (plus
 `systemctl daemon-reload` and a remount. Verify with `gio mount -l`, which should
 grow a `Volume(0): Data` / `Mount(0): Data -> file:///mnt/data` entry.
 
-## Multiple users at once — what does NOT work
+## Streaming: an always-on headless remote desktop
 
-Omarchy is single-session by design (`omarchy system` offers only logout / reboot /
-shutdown / lock) and SDDM hands the seat to one graphical session at a time. Do not
-"fix" that with SDDM's `SwitchToGreeter`: on this machine it wedges the display.
+Sunshine captures a **compositor**, not a display. That single fact drives the
+whole design here:
+
+    Hyprland  needs KMS. Without a DRM device Aquamarine aborts:
+              "CBackend::create() failed!" — a headless Hyprland session cannot exist.
+    sway      runs fine on the wlroots headless backend: no DRM, no seat, no VT.
+
+So the streamed desktop is **sway**, started by `remote-desktop.service`
+(a `systemd --user` unit at `default.target`, kept up by linger) as the target
+user, and it is completely independent of the graphical session:
+
+    sway -c ~/.config/sway/remote.conf      HEADLESS-1 @ 2560x1440, no seat
+      └─ sunshine                           capture=wlr, output_name=HEADLESS-1
+                                            encoder=vaapi on renderD129 (Intel iGPU)
+
+Consequences, all verified on the machine:
+
+  - it comes up at boot with nobody logged in, and keeps running when the person
+    at the keyboard logs out, switches user or reboots;
+  - it never touches the seat or DRM, so it cannot freeze or disturb whoever is
+    using the physical machine — the failure mode that SwitchToGreeter caused;
+  - the GTX 1070 is untouched: VAAPI encodes on the Intel iGPU, so a stream does
+    not steal the GPU from a local game.
+
+`remote-resize up|reset` replaces `sunshine-vmon` and sizes `HEADLESS-1` to the
+Moonlight client via `swaymsg` (the app's global `prep-cmd` calls it). Ports:
+47984-47990/tcp, 48010/tcp, 47998-48010/udp.
+
+Two Sunshine instances for the same user are a mistake: both bind 47990 and both
+advertise the same mDNS name. The installer therefore removes the
+graphical-session unit. If you want the local Hyprland session streamed as well,
+that is a second instance on a different `port` and a different `sunshine_name`,
+and Moonlight will see two hosts.
+
+Hard-won detail: a failed system tray is **fatal** in this build (`Error: System
+tray is not initialized` → `Main loop has exited`). A headless session has no
+tray, so `system_tray = false` is required.
+
+## Multiple users at once
+
+The remote desktop above removes the reason the box used to be single-user: with
+autologin disabled (the default now), the machine boots to the SDDM greeter and
+**anyone can log in**, while the streamed desktop stays available to its owner
+regardless.
+
+What does not work, and froze this machine once: SDDM's
+`org.freedesktop.DisplayManager.Seat.SwitchToGreeter`.
 
     sddm-helper: Failed to take control of "/dev/tty1" ("jc"): Operation not permitted
     sddm: Greeter stopped. SDDM::Auth::HELPER_TTY_ERROR
     sddm: Jumping to VT 1
 
-SDDM starts the greeter on VT1, which the autologin session already occupies, cannot
-take it over, jumps there anyway, and leaves seat0 with **no active session**.
-Hyprland stays alive and answers its IPC socket, but owns no DRM master, so the
-panel shows a frozen frame. Symptom: SSH fine, `loginctl show-seat seat0` has an
-empty ActiveSession, `hyprctl monitors` still lists both outputs.
+With autologin there is no greeter at boot, so the session inherits SDDM's
+display VT (1); a later greeter asks for that same VT, cannot take it, jumps
+there anyway and leaves seat0 with **no active session** — SSH fine, Hyprland
+alive on its IPC socket, panel frozen. Recovery is `sudo systemctl restart sddm`
+(autologin returns the user; running apps are lost). `loginctl activate <id>` and
+`chvt 1` do not restore a session logind has dropped.
 
-Recovery (no reboot): `sudo systemctl restart sddm` — autologin brings the user back
-on a fresh session; running applications are lost. Neither `loginctl activate <id>`
-nor `chvt 1` restores a session that logind has already dropped.
+Keeping a user logged in on a *second* VT is possible (getty on tty3, then
+`uwsm start -e -D Hyprland hyprland.desktop`), but it does not give you a second
+*working* desktop: with one seat only the active VT holds DRM, so the other
+session is suspended and cannot be captured. For a genuinely parallel desktop,
+the headless session above is the answer, because it never wants the seat.
 
-The VT-collision is structural here: with autologin there is no greeter at boot, so
-the session inherits SDDM's display VT (1), and a later greeter asks for the same VT.
-
-The safe way to have two people logged in: give the second user their own VT and
-their own compositor — Ctrl+Alt+F3 for a getty, log in there, then
-
-    uwsm start -e -D Hyprland hyprland.desktop
-
-Both sessions keep running; flip between them with Ctrl+Alt+F1 / Ctrl+Alt+F3. This
-never asks SDDM to move the seat. (Not yet exercised on this box — test the VT switch
-first; it is the only piece that can surprise you.)
-
-Shared state caveat: each user gets their own PipeWire, D-Bus and Steam session, and
-a library owned by one user is not writable by the other (needs a shared group dir).
-
-## Virtual monitor
-
-Sunshine captures a Hyprland **headless output**, not the physical 5120x1440 panel:
-
-    hyprctl output create headless            # once, at session start
-    hyprctl eval 'hl.monitor({ output = "HEADLESS-1", mode = "<w>x<h>@<fps>",
-                               position = "auto", scale = 1 })'
-
-`~/.local/bin/sunshine-vmon` does that (`ensure` / `up` / `reset` / `status`) and
-`sunshine-vmon.service` runs `ensure` from `graphical-session.target`.
-`sunshine.conf` sets `output_name = HEADLESS-1`, and the global `prep-cmd` in
-`apps.json` calls `sunshine-vmon up` before a stream (Sunshine exports
-`SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS`) and `reset` after it, so every Moonlight
-client gets a monitor at its own resolution.
-
-Two Hyprland-specific traps:
-
-- `hyprctl keyword monitor ...` is refused on the Lua parser
-  ("keyword can't work with non-legacy parsers") — use `hyprctl eval 'hl.monitor({...})'`.
-- A headless output has an empty description, so Sunshine logs
-  `[wlgrab] Selected monitor [] for streaming`. That is not a failure: pointing
-  `output_name` at the physical panel prints its description instead
-  (`Selected monitor [Microstep MPG 491C OLED (DP-6)]`), which is how to tell the
-  two apart.
-
-The physical monitor stays on and usable; the stream is a separate virtual
-desktop. Revert with `output_name = DP-6` in sunshine.conf if you want mirroring.
-
-## Boot behaviour
+## Boot behaviour (autologin mode, opt-in)
 
 `/etc/sddm.conf.d/30-autologin.conf` logs `jc` into Hyprland at boot, so Sunshine,
 the TRCC daemon and the tailnet come up without anyone at the keyboard.
