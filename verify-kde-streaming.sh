@@ -43,8 +43,13 @@ as_user systemctl --user is-active "$UNIT" >/dev/null 2>&1 \
 ss -ltn 2>/dev/null | grep -q ':47990' && ok "web UI listening on :47990" || bad "nothing on :47990"
 code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:47990/ 2>/dev/null)
 [ -n "$code" ] && [ "$code" != 000 ] && ok "web UI answers ($code)" || bad "web UI not answering"
-as_user journalctl --user -b -u "$UNIT" --no-pager 2>/dev/null | grep -q 'DRM screencasting: Virtual-1' \
-  && ok "capture target: Virtual-1" || bad "Sunshine is not capturing Virtual-1 (falls back to the physical panel)"
+# note: grep -q in a pipeline trips pipefail via SIGPIPE — read the log into a
+# variable first, or this check reports a false failure
+sun_log=$(as_user journalctl --user -b -u "$UNIT" --no-pager 2>/dev/null || true)
+case "$sun_log" in
+  *"DRM screencasting: Virtual-1"*) ok "capture target: Virtual-1" ;;
+  *) bad "Sunshine is not capturing Virtual-1 (falls back to the physical panel)" ;;
+esac
 [ -f "$H/.config/sunshine/sunshine_state.json" ] && ok "web credentials configured" \
   || note "no credentials yet - first visit to :47990 sets them"
 
@@ -54,9 +59,11 @@ echo "[desktop behaviour]"
   || note "kwin placement is not UnderMouse - windows may land on the virtual monitor"
 
 echo "[other]"
-findmnt -q /mnt/data >/dev/null 2>&1 && ok "data drive mounted" || bad "data drive not mounted"
+# findmnt has no -q on this util-linux; it exits 1 with "invalid option"
+mountpoint -q /mnt/data && ok "data drive mounted" || bad "data drive not mounted"
 systemctl is-active tailscaled >/dev/null 2>&1 && ok "tailscaled active" || bad "tailscaled not active"
-tailscale status 2>/dev/null | grep -qi 'logged out' && bad "tailscale not logged in" || ok "tailscale logged in"
+# tailscale status exits non-zero when logged out, which inverts an &&/|| chain
+if tailscale status >/dev/null 2>&1; then ok "tailscale logged in"; else bad "tailscale not logged in"; fi
 
 echo
 echo "$pass passed, $fail failed"
