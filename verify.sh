@@ -27,13 +27,13 @@ as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR
 echo "user: $TARGET_USER ($TARGET_HOME)"
 
 echo "[data drive]"
-if findmnt -q /mnt/data; then
+if mountpoint -q /mnt/data; then
   ok "/mnt/data mounted from $(findmnt -no SOURCE /mnt/data) ($(findmnt -no FSTYPE /mnt/data), $(df -h --output=avail /mnt/data | tail -1 | tr -d ' ') free)"
 else
   bad "/mnt/data not mounted"
 fi
-if grep -qE '^[^#].*[ \t]/mnt/data[ \t]' /etc/fstab; then
-  fstabline=$(grep -E '^[^#].*[ \t]/mnt/data[ \t]' /etc/fstab | head -1)
+if grep -qE '^[^#[:space:]][^[:space:]]*[[:space:]]+/mnt/data[[:space:]]' /etc/fstab; then
+  fstabline=$(grep -E '^[^#[:space:]][^[:space:]]*[[:space:]]+/mnt/data[[:space:]]' /etc/fstab | head -1)
   case "$fstabline" in
     *nofail*) ok "fstab entry persisted (nofail)" ;;
     *)        note "fstab entry has no nofail — a missing disk will block boot" ;;
