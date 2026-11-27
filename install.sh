@@ -121,7 +121,7 @@ if [ "$DO_TRCC" -eq 1 ]; then
   user_systemctl daemon-reload
   user_systemctl enable --now trcc-daemon.service
   sleep 2
-  trcc daemon-status 2>/dev/null | head -1 || true
+  run_user trcc daemon-status 2>/dev/null | head -1 || true
 fi
 
 # ---- 6. Sunshine ----------------------------------------------------------
