@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "ayn.thermal",
+  "name": "Thermal",
+  "version": "1.0.0",
+  "author": "agentb",
+  "license": "MIT",
+  "description": "CPU/GPU temperature, fan RPM and GPU power in the Omarchy bar, read from hwmon and nvidia-smi.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Thermal.qml" },
+  "barWidget": {
+    "displayName": "Thermal",
+    "description": "CPU and GPU temperature with fan RPM and GPU power in the tooltip.",
+    "category": "System",
+    "allowMultiple": true,
+    "defaultSection": "right",
+    "defaults": { "showFan": true },
+    "schema": [
+      { "key": "showFan", "type": "boolean", "label": "Show fan RPM next to temperatures", "defaultValue": true }
+    ]
+  }
+}

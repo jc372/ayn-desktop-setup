@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# ayn-desktop-setup — rebuild the ayn workstation's remote access, cooler and
+# thermal telemetry from scratch on Arch derivatives (Omarchy / CachyOS / EndeavourOS).
+#
+# Usage:  sudo ./install.sh [--user jc] [--skip-sunshine] [--skip-trcc]
+# Idempotent: safe to re-run; each step reports what it did.
+set -euo pipefail
+
+REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+FILES="$REPO_DIR/files"
+TRCC_VERSION="${TRCC_VERSION:-9.12.2}"
+TARGET_USER=""
+DO_SUNSHINE=1
+DO_TRCC=1
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user) TARGET_USER="$2"; shift 2 ;;
+    --skip-sunshine) DO_SUNSHINE=0; shift ;;
+    --skip-trcc) DO_TRCC=0; shift ;;
+    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+log()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+warn() { printf '    !! %s\n' "$*" >&2; }
+die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "run with sudo (or as root)"
+
+# ---- pick the desktop user -------------------------------------------------
+if [ -z "$TARGET_USER" ]; then
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    TARGET_USER="$SUDO_USER"
+  else
+    for home in /home/*; do
+      [ -d "$home" ] || continue
+      if [ -d "$home/.config/hypr" ] || [ -d "$home/.config/omarchy" ]; then
+        TARGET_USER=$(basename "$home"); break
+      fi
+    done
+  fi
+fi
+[ -n "$TARGET_USER" ] || die "could not determine the desktop user; pass --user <name>"
+TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+TARGET_UID=$(id -u "$TARGET_USER")
+[ -d "$TARGET_HOME" ] || die "home directory for $TARGET_USER not found"
+log "desktop user: $TARGET_USER (uid $TARGET_UID, $TARGET_HOME)"
+
+run_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" PATH="/usr/local/bin:/usr/bin" "$@"; }
+user_systemctl() { run_user systemctl --user "$@"; }
+
+# ---- 1. packages -----------------------------------------------------------
+log "packages"
+PKGS=(openssh tailscale sunshine python-hid python-nvidia-ml-py python-dbus
+      python-gobject vulkan-tools libva-utils mesa-utils ffmpeg usbutils
+      lm_sensors jq nvidia-prime)
+pacman -S --needed --noconfirm "${PKGS[@]}"
+
+# ---- 2. services -----------------------------------------------------------
+log "ssh + tailscale services"
+systemctl enable --now sshd
+systemctl enable --now tailscaled
+tailscale status >/dev/null 2>&1 && tailscale status | head -2 || \
+  warn "tailscale is not logged in yet: run 'sudo tailscale up --hostname \$(hostname)' and open the printed URL"
+
+# ---- 3. kernel module for board fans --------------------------------------
+log "nct6775 (ASUS Super-IO fans + PWM)"
+install -m 644 "$FILES/nct6775.conf"              /etc/modprobe.d/nct6775.conf
+install -m 644 "$FILES/modules-load-nct6775.conf" /etc/modules-load.d/nct6775.conf
+modprobe nct6775 || warn "modprobe nct6775 failed — fan RPM will be missing until reboot"
+for f in /sys/class/hwmon/hwmon*/name; do
+  [ "$(cat "$f" 2>/dev/null)" = nct6799 ] && echo "    nct6799 present at ${f%/name}"
+done
+
+# ---- 4. firewall ----------------------------------------------------------
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
+  log "ufw rules"
+  ufw allow 22/tcp comment 'ssh' >/dev/null
+  ufw allow 47984:47990/tcp comment 'sunshine' >/dev/null
+  ufw allow 48010/tcp comment 'sunshine' >/dev/null
+  ufw allow 47998:48010/udp comment 'sunshine' >/dev/null
+  ufw allow in on tailscale0 comment 'tailnet' >/dev/null
+  echo "    ssh, sunshine, tailnet0 allowed"
+else
+  warn "ufw not active — skipping firewall rules"
+fi
+
+# ---- 5. TRCC (Thermalright cooler) ---------------------------------------
+if [ "$DO_TRCC" -eq 1 ]; then
+  log "TRCC $TRCC_VERSION"
+  if ! pacman -Q trcc-linux >/dev/null 2>&1 || ! trcc --version 2>/dev/null | grep -q "$TRCC_VERSION"; then
+    tmp=$(mktemp -d)
+    base="https://github.com/Lexonight1/thermalright-trcc-linux/releases/download/v$TRCC_VERSION"
+    curl -sSL -o "$tmp/pkg" "$base/trcc-linux-$TRCC_VERSION-1-any.pkg.tar.zst"
+    curl -sSL -o "$tmp/sums" "$base/SHA256SUMS.txt"
+    ( cd "$tmp" && grep "trcc-linux-$TRCC_VERSION-1-any.pkg.tar.zst" sums | sed "s|trcc-linux-$TRCC_VERSION-1-any.pkg.tar.zst|pkg|" | sha256sum -c - ) \
+      || die "TRCC package checksum mismatch"
+    pacman -U --noconfirm "$tmp/pkg"
+    rm -rf "$tmp"
+  else
+    echo "    already installed"
+  fi
+
+  getent group trcc >/dev/null || groupadd --system trcc
+  usermod -aG trcc "$TARGET_USER"
+  udevadm control --reload-rules
+  udevadm trigger -s hidraw || true
+  udevadm trigger -s usb    || true
+
+  # one-time device config (root can reach the device without the group)
+  trcc led temp-source 0416:8001 cpu  >/dev/null 2>&1 || warn "could not set LED temp source"
+  trcc led mode 0416:8001 temp_linked >/dev/null 2>&1 || warn "could not set LED mode"
+
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.config/systemd/user"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/trcc-daemon.service" \
+          "$TARGET_HOME/.config/systemd/user/trcc-daemon.service"
+  loginctl enable-linger "$TARGET_USER"
+  for i in $(seq 1 20); do [ -S "/run/user/$TARGET_UID/bus" ] && break; sleep 0.5; done
+  user_systemctl daemon-reload
+  user_systemctl enable --now trcc-daemon.service
+  sleep 2
+  trcc daemon-status 2>/dev/null | head -1 || true
+fi
+
+# ---- 6. Sunshine ----------------------------------------------------------
+if [ "$DO_SUNSHINE" -eq 1 ]; then
+  log "sunshine"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 700 "$TARGET_HOME/.config/sunshine"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 600 "$FILES/sunshine.conf" \
+          "$TARGET_HOME/.config/sunshine/sunshine.conf"
+
+  unit=app-dev.lizardbyte.app.Sunshine.service
+  wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$wants"
+  ln -sfn "/usr/lib/systemd/user/$unit" "$wants/$unit"
+  chown -h "$TARGET_USER:$TARGET_USER" "$wants/$unit"
+  if [ -S "/run/user/$TARGET_UID/bus" ]; then
+    user_systemctl daemon-reload
+    user_systemctl enable "$unit" >/dev/null 2>&1 || true
+  fi
+  echo "    enabled for $TARGET_USER's graphical session (starts at next login)"
+fi
+
+# ---- 7. bar widget (Omarchy / quickshell) --------------------------------
+if [ -d /usr/share/omarchy ]; then
+  log "quickshell bar widget (ayn.thermal)"
+  plugdir="$TARGET_HOME/.config/omarchy/plugins/ayn-thermal"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$plugdir"
+  for f in manifest.json Thermal.qml thermals.sh; do
+    install -o "$TARGET_USER" -g "$TARGET_USER" -m $( [ "$f" = thermals.sh ] && echo 755 || echo 644 ) \
+            "$FILES/ayn-thermal/$f" "$plugdir/$f"
+  done
+
+  shelljson="$TARGET_HOME/.config/omarchy/shell.json"
+  if [ -f "$shelljson" ]; then
+    tmp=$(mktemp)
+    jq 'if ((.bar.layout.right // []) | any(.id == "ayn.thermal")) then .
+        else .bar.layout.right = ((.bar.layout.right // []) + [{id: "ayn.thermal", showFan: true}]) end' \
+       "$shelljson" > "$tmp" && install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$tmp" "$shelljson"
+    rm -f "$tmp"
+    echo "    shell.json: ayn.thermal placed in bar.layout.right"
+  else
+    warn "no $shelljson — add {id: \"ayn.thermal\"} to bar.layout.right yourself"
+  fi
+  echo "    relogin as $TARGET_USER (or 'omarchy-shell shell rescanPlugins') to load it"
+else
+  warn "omarchy not installed — skipping the bar widget (see docs/CACHYOS-KDE.md)"
+fi
+
+log "done — run ./verify.sh for the full check"
+echo "    sunshine web UI: https://$(hostname):47990 (set credentials on first visit)"

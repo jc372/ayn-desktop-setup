@@ -1,0 +1,12 @@
+[Unit]
+Description=Thermalright TRCC cooler daemon (LCD/LED panels)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/trcc daemon
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

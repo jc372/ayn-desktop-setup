@@ -1,0 +1,90 @@
+# ayn-desktop-setup
+
+Reproducible remote access + thermal telemetry for the **ayn** workstation
+(ASUS Z890 AYW GAMING WIFI W, Core Ultra / Arrow Lake-S, GTX 1070, Thermalright
+ARGB cooler, Omarchy 4.5). Written after the box was reimaged and every previous
+config was lost, so this is the rebuild path for Omarchy *and* for a return to
+CachyOS/KDE.
+
+## What it sets up
+
+| Piece | What you get | Mechanic |
+|---|---|---|
+| SSH | key login as `hermes` from the Hermes host | `sshd` + key in `authorized_keys` |
+| Tailnet | node `ayn`, reachable off-LAN | `tailscaled` + `ufw allow in on tailscale0` |
+| Sunshine | Moonlight game streaming, auto-starts with the desktop | user unit `app-dev.lizardbyte.app.Sunshine.service`, `capture=wlr`, `encoder=vaapi` |
+| Cooler | Thermalright ARGB ring on `0416:8001`, temp-linked | `trcc` 9.12.2 + `trcc-daemon` user unit + `trcc` group |
+| Board fans | real RPM (`nct6799`) instead of `0 rpm` | `nct6775` with `acpi_enforce_resources=lax` |
+| Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
+| GPU | GTX 1070 usable via `prime-run`, Intel iGPU does encoding | `nvidia-580xx` + `nvidia-prime` |
+
+## Quick start
+
+```bash
+git clone https://github.com/jc372/ayn-desktop-setup.git
+cd ayn-desktop-setup
+sudo ./install.sh            # idempotent; --user jc to name the desktop user
+sudo tailscale up --hostname ayn
+./verify.sh jc               # every check with PASS/FAIL
+```
+
+Then log out and back in as the desktop user: Sunshine starts with the graphical
+session and the `ayn.thermal` widget appears in the bar. First visit to
+`https://ayn:47990` asks you to create the web credentials.
+
+## Hardware facts this repo encodes
+
+- GPU 0 is the **Intel Arrow Lake iGPU at `00:02.0`**, GPU 1 is the **GTX 1070 at `01:00.0`**.
+  DRM nodes: `renderD128` = NVIDIA, `renderD129` = Intel. The monitor is plugged into the iGPU.
+- **NVENC does not work on this box.** ffmpeg 9.0 is built against NVENC API 13.1; the Pascal
+  branch driver (580.178.04) tops out at 13.0, so every `h264_nvenc`/`hevc_nvenc` open fails with
+  `Function not implemented` (ENOSYS) — in the distro ffmpeg *and* in Sunshine's bundled one.
+  Encoding therefore runs on the Intel iGPU (`vaapi`, `adapter_name = /dev/dri/renderD129`), which
+  does H.264 High + HEVC Main. The 1070 stays free for rendering.
+- Fan tachometers only exist after `nct6775` loads with `acpi_enforce_resources=lax`;
+  `asus_wmi` alone exposes temperatures but no RPM. `sensors-detect` is not needed.
+- The cooler is an **LED-only** TRCC device (`0416:8001`, 93 LEDs, `segment_count: 0`), so there is
+  no seven-segment readout to drive — temperature is shown as a temp-linked colour ramp on the ring
+  plus real numbers in the bar widget.
+- Omarchy 4 draws its bar with **quickshell** (no waybar, no plasmoids). Bar widgets are plugins:
+  `~/.config/omarchy/plugins/<id>/manifest.json` + QML, referenced from `shell.json`
+  under `bar.layout.<section>`.
+
+## Verify without trusting the installer
+
+```bash
+nvidia-smi --query-gpu=name,driver_version,power.draw,temperature.gpu --format=csv
+prime-run glxinfo | grep -i renderer          # NVIDIA GeForce GTX 1070/PCIe/SSE2
+ffmpeg -f lavfi -i testsrc -t 2 -vaapi_device /dev/dri/renderD129 \
+       -vf format=nv12,hwupload -c:v h264_vaapi -f null -     # encodes clean
+trcc system sensors | grep -E 'gpu|fan'
+trcc system list-fans
+```
+
+Reference numbers from the first successful build (2026-11-27):
+`nvidia-smi` 1070 idle P8 139 MHz / 13.5 W, under `prime-run glxgears` P2 860 MHz / 34 W / ~795 fps;
+`thermals.sh` → `cpu=56 gpu=45 fanmax=1295 fans=fan1:1295 fan2:1029 fan5:1062 fan6:1041 pwr=14.18 util=10 vram=533`.
+
+## Layout
+
+```
+install.sh                  idempotent installer
+verify.sh                   read-only PASS/FAIL check
+files/sunshine.conf         wlr capture + vaapi encode on renderD129
+files/nct6775.conf          module option for fan tachometers
+files/modules-load-nct6775.conf
+files/trcc-daemon.service   user unit for the cooler daemon
+files/ayn-thermal/          quickshell bar widget (manifest + QML + telemetry script)
+docs/CACHYOS-KDE.md         same stack on CachyOS/KDE
+```
+
+## Gotchas worth remembering
+
+- `omarchy plugin enable` talks to the running shell over IPC — it fails from an SSH session with
+  no session bus. Editing `shell.json` directly is equivalent.
+- `omarchy` CLI needs `OMARCHY_PATH=/usr/share/omarchy` and a writable `cwd` when run through
+  `runuser`.
+- udev grants the seated user `uaccess` on the cooler; group `trcc` is what covers headless/lingering
+  sessions. Both are set up here, so the daemon works whether or not someone is logged in.
+- Sunshine's `adapter_name` is a render node path here, not an index — with the default
+  `/dev/dri/renderD128` it tries to VAAPI-encode on the NVIDIA card and dies.
