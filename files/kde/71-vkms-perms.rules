@@ -1,0 +1,5 @@
+# ayn — VKMS provides the virtual monitor Sunshine streams from. It appears as a
+# DRM card owned root:root, which the sunshine process (running as the desktop
+# user) cannot open for capture. Match on the driver: card numbering shifts between
+# boots (vkms is card1 on one boot and card2 on the next).
+SUBSYSTEM=="drm", DRIVERS=="faux_driver", MODE="0660", GROUP="video"

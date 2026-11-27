@@ -1,0 +1,10 @@
+[Unit]
+Description=Lock the autologged session after boot
+After=plasma-workspace.target vkms-output.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/lock-at-boot
+
+[Install]
+WantedBy=plasma-workspace.target

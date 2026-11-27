@@ -1,0 +1,9 @@
+#!/bin/bash
+# Lock the autologged session shortly after boot.
+# Sunshine needs the session running to capture the virtual monitor, but an
+# unattended unlocked desktop is not acceptable. Only locks at boot: a normal
+# login later in the day is left alone.
+up=$(cut -d. -f1 /proc/uptime)
+[ "$up" -gt 300 ] && exit 0
+sleep 15
+loginctl lock-session

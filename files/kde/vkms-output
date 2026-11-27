@@ -1,0 +1,18 @@
+#!/bin/bash
+# Enable the VKMS virtual monitor at session start.
+# KScreen does not persist this output reliably (the fake EDID gives it an unstable
+# identity between boots), so drive it explicitly and idempotently instead.
+set -u
+export PATH=/usr/local/bin:/usr/bin
+mkdir -p "$HOME/.local/state"
+for _ in $(seq 1 40); do
+  if kscreen-doctor -o 2>/dev/null | grep -q 'Virtual-1'; then
+    kscreen-doctor output.Virtual-1.enable output.Virtual-1.mode.1920x1080@60 >/dev/null 2>&1
+    kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -A9 'Virtual-1' \
+      | grep -E 'Modes|Geometry' > "$HOME/.local/state/vkms-output.log" 2>&1
+    exit 0
+  fi
+  sleep 1
+done
+echo "Virtual-1 never appeared" >&2
+exit 1

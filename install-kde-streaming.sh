@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# install-kde-streaming.sh — Sunshine with a VKMS virtual monitor on KDE Plasma (Wayland).
+#
+# This is the KDE counterpart to the sway/headless design in docs/REMOTE-DESKTOP.md.
+# KWin cannot capture a virtual output through wlr-screencopy (it is not wlroots) and
+# this Sunshine build has no portal backend, so the virtual monitor has to be a real
+# DRM device: VKMS. KWin drives it as an ordinary output and Sunshine captures it
+# with capture=kms.
+#
+# Usage: sudo ./install-kde-streaming.sh [--user jc]
+# Idempotent: safe to re-run.
+set -euo pipefail
+
+REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+FILES="$REPO_DIR/files/kde"
+TARGET_USER=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user) TARGET_USER="$2"; shift 2 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+
+log()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "run with sudo"
+
+if [ -z "$TARGET_USER" ]; then
+  TARGET_USER=${SUDO_USER:-$(loginctl list-sessions --no-legend | awk '$3!="" && $3!="root"{print $3;exit}')}
+fi
+[ -n "$TARGET_USER" ] || die "could not determine the desktop user; pass --user <name>"
+TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+TARGET_UID=$(id -u "$TARGET_USER")
+[ -d "$TARGET_HOME" ] || die "no home directory for $TARGET_USER"
+as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TARGET_UID/bus" PATH="/usr/local/bin:/usr/bin" "$@"; }
+user_ctl() { as_user systemctl --user "$@"; }
+log "desktop user: $TARGET_USER ($TARGET_HOME)"
+
+# ---- 1. VKMS as the virtual monitor -----------------------------------------
+log "vkms virtual DRM device"
+install -m 644 "$FILES/vkms.conf" /etc/modules-load.d/vkms.conf
+modprobe vkms
+ls /sys/class/drm/*Virtual-1 >/dev/null 2>&1 || die "vkms loaded but no Virtual-1 connector appeared"
+
+# The card is root:root; the desktop user cannot open it for capture otherwise.
+install -m 644 "$FILES/71-vkms-perms.rules" /etc/udev/rules.d/71-vkms-perms.rules
+udevadm control --reload
+udevadm trigger --subsystem-match=drm
+usermod -aG video "$TARGET_USER"
+echo "    Virtual-1: $(ls -d /sys/class/drm/*Virtual-1 | head -1)"
+
+# ---- 2. session-start wiring ------------------------------------------------
+log "session units (virtual monitor, lock at boot)"
+install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/vkms-output"    "$TARGET_HOME/.local/bin/vkms-output"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/lock-at-boot"   "$TARGET_HOME/.local/bin/lock-at-boot"
+install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/vkms-output.service"  "$TARGET_HOME/.config/systemd/user/"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/lock-at-boot.service" "$TARGET_HOME/.config/systemd/user/"
+
+# ---- 3. Sunshine -----------------------------------------------------------
+log "sunshine: capture the virtual monitor"
+SUNSHINE_UNIT=app-dev.lizardbyte.app.Sunshine.service
+install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/sunshine"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-kde.conf" "$TARGET_HOME/.config/sunshine/sunshine.conf"
+install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-after-vkms.conf" \
+        "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d/after-vkms.conf"
+
+# ---- 4. autologin (the session must exist without anyone at the keyboard) ---
+log "autologin"
+if systemctl is-enabled lightdm.service >/dev/null 2>&1 || [ -x /usr/sbin/lightdm ]; then
+  install -d /etc/lightdm/lightdm.conf.d
+  sed "s/^autologin-user=.*/autologin-user=$TARGET_USER/" "$FILES/60-autologin.conf" \
+    > /etc/lightdm/lightdm.conf.d/60-autologin.conf
+  groupadd -r autologin 2>/dev/null || true
+  gpasswd -a "$TARGET_USER" autologin >/dev/null
+  echo "    lightdm autologin for $TARGET_USER"
+elif [ -d /etc/sddm.conf.d ] || [ -x /usr/bin/sddm ]; then
+  mkdir -p /etc/sddm.conf.d
+  printf '[Autologin]\nUser=%s\nSession=plasma\nRelogin=false\n' "$TARGET_USER" > /etc/sddm.conf.d/30-autologin.conf
+  echo "    sddm autologin for $TARGET_USER"
+else
+  echo "    !! no supported display manager found; set autologin by hand"
+fi
+
+# ---- 5. window placement ---------------------------------------------------
+log "kwin placement (keep windows off the virtual monitor)"
+bash "$FILES/70-kwin-placement.sh" || echo "    !! could not set placement (no session running?)"
+
+# ---- 6. enable units -------------------------------------------------------
+log "enable user units"
+user_ctl daemon-reload
+user_ctl enable vkms-output.service lock-at-boot.service "$SUNSHINE_UNIT" 2>&1 | sed 's/^/    /' || true
+
+log "done"
+cat <<EOF
+    Verify with:  sudo ./verify-kde-streaming.sh $TARGET_USER
+    Sunshine web UI: https://$(hostname):47990  (set credentials on first visit)
+EOF

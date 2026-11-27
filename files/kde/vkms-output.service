@@ -1,0 +1,12 @@
+[Unit]
+Description=Enable the VKMS virtual monitor for Sunshine
+After=plasma-workspace.target
+PartOf=plasma-workspace.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/vkms-output
+RemainAfterExit=yes
+
+[Install]
+WantedBy=plasma-workspace.target
