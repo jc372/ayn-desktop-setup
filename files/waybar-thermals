@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""waybar-thermals — CPU/GPU temperature, hottest board fan and GPU wattage.
+Reads sysfs directly (hwmon names vary by boot, so they are resolved by name)."""
+import glob, os, subprocess
+
+def hwmon(name):
+    for d in glob.glob("/sys/class/hwmon/hwmon*"):
+        try:
+            if open(os.path.join(d, "name")).read().strip() == name:
+                return d
+        except OSError:
+            pass
+    return None
+
+def read_int(path):
+    try:
+        return int(open(path).read().strip())
+    except (OSError, ValueError):
+        return None
+
+cpu = None
+ct = hwmon("coretemp") or hwmon("k10temp") or hwmon("zenpower")
+if ct:
+    temps = [read_int(p) for p in glob.glob(os.path.join(ct, "temp*_input"))]
+    temps = [t for t in temps if t]
+    if temps:
+        cpu = max(temps) // 1000
+
+fan = None
+nct = hwmon("nct6799") or hwmon("nct6775")
+if nct:
+    rpms = [read_int(p) for p in glob.glob(os.path.join(nct, "fan*_input"))]
+    rpms = [r for r in rpms if r]
+    if rpms:
+        fan = max(rpms)
+
+gpu = pwr = None
+try:
+    out = subprocess.run(
+        ["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader,nounits"],
+        capture_output=True, text=True, timeout=2).stdout.strip().splitlines()
+    if out:
+        t, w = [x.strip() for x in out[0].split(",")]
+        gpu, pwr = int(float(t)), int(float(w))
+except Exception:
+    pass
+
+parts = []
+if cpu is not None: parts.append(f"CPU {cpu}°")
+if gpu is not None: parts.append(f"GPU {gpu}°")
+if fan is not None: parts.append(f"{fan} RPM")
+if pwr is not None: parts.append(f"{pwr} W")
+print("   ".join(parts) if parts else "--")

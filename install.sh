@@ -160,6 +160,16 @@ if [ "$DO_SUNSHINE" -eq 1 ]; then
           "$TARGET_HOME/.local/bin/input-seed"
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/remote-resize" \
           "$TARGET_HOME/.local/bin/remote-resize"
+  # the remote session is UI-first: a clickable bar, launcher and taskbar, so it is
+  # usable with a mouse alone (the local Omarchy desktop stays keyboard-driven)
+  pacman -Q waybar >/dev/null 2>&1 || pacman -S --needed --noconfirm waybar wofi >/dev/null || warn "could not install waybar/wofi"
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.config/waybar"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/waybar-config.jsonc" \
+          "$TARGET_HOME/.config/waybar/config.jsonc"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/waybar-style.css" \
+          "$TARGET_HOME/.config/waybar/style.css"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/waybar-thermals" \
+          "$TARGET_HOME/.local/bin/waybar-thermals"
   if [ ! -f "$TARGET_HOME/.config/sunshine/apps.json" ]; then
     install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" \
             "$TARGET_HOME/.config/sunshine/apps.json"

@@ -183,6 +183,11 @@ if pacman -Q sunshine >/dev/null 2>&1; then
   fi
   systemctl is-active remote-desktop.service >/dev/null 2>&1 \
     && ok "remote-desktop.service active" || bad "remote-desktop.service not active"
+  if pgrep -u "$TARGET_USER" -x waybar >/dev/null; then
+    ok "clickable bar (waybar) running in the remote session"
+  else
+    bad "waybar not running — the remote session is a bare desktop"
+  fi
   ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || bad "nothing listening on :47990"
   code=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:47990/ 2>/dev/null)
   case "$code" in 401|200) ok "web UI answers ($code, auth required)" ;; *) bad "web UI not answering (got '$code')" ;; esac

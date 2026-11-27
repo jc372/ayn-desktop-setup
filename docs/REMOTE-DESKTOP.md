@@ -55,6 +55,28 @@ Group membership matters: the streaming user must be in `input` (write
 4. In Moonlight: add the host (or pick it up over mDNS), then enable
    "capture system keyboard shortcuts" so Alt+Tab reaches the session.
 
+## UI-first on purpose
+
+The local Omarchy desktop is keyboard-driven (Hyprland + quickshell, SUPER bindings).
+That is a poor fit when the machine is remote — there is no muscle memory for a
+compositor you are not sitting at, and Moonlight may not deliver combos at all.
+So the streamed session is deliberately the opposite:
+
+  - waybar across the top with clickable Apps / Terminal / Files buttons
+  - `wlr/taskbar` in the centre: open windows are icons you can click to focus,
+    middle-click to close
+  - `wofi --show drun` as the application menu (searchable, mouse-driven)
+  - live CPU/GPU temps, hottest board fan and GPU wattage in the bar
+    (`waybar-thermals`, reading hwmon by name and nvidia-smi)
+  - dialogs and launchers float instead of tiling
+
+Everything is also bound to keys for convenience, but nothing requires them.
+
+Alternative not built: run Hyprland nested inside this headless sway (Aquamarine has
+a Wayland backend) to stream the real Omarchy UI. That restores quickshell and the
+SUPER bindings, at the cost of a second compositor and the same keyboard-first
+navigation.
+
 ## Known gaps
 
 - **Audio** needs a PipeWire instance in the streaming user's session; from a

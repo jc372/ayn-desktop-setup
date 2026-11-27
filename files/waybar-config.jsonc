@@ -1,0 +1,60 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 34,
+  "spacing": 6,
+  "modules-left": ["sway/workspaces", "custom/apps", "custom/terminal", "custom/files"],
+  "modules-center": ["wlr/taskbar", "sway/window"],
+  "modules-right": ["custom/thermals", "network", "clock", "tray"],
+  "custom/apps": {
+    "format": "  Apps",
+    "tooltip": "Application menu",
+    "on-click": "wofi --show drun --width 640 --height 480"
+  },
+  "custom/terminal": {
+    "format": "  Terminal",
+    "tooltip": "Open a terminal",
+    "on-click": "foot"
+  },
+  "custom/files": {
+    "format": "  Files",
+    "tooltip": "Open the file manager",
+    "on-click": "nautilus --new-window"
+  },
+  "sway/workspaces": {
+    "format": "{name}",
+    "disable-scroll": false,
+    "all-outputs": false
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 18,
+    "icon-theme": "Papirus",
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close"
+  },
+  "sway/window": {
+    "max-length": 60,
+    "format": "{}"
+  },
+  "custom/thermals": {
+    "exec": "$HOME/.local/bin/waybar-thermals",
+    "interval": 5,
+    "tooltip": false
+  },
+  "network": {
+    "format-wifi": "  {essid}",
+    "format-ethernet": "  {ifname}",
+    "format-disconnected": "  offline",
+    "tooltip-format": "{ipaddr}/{cidr}"
+  },
+  "clock": {
+    "format": "  {:%a %d %b  %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>"
+  },
+  "tray": {
+    "icon-size": 16,
+    "spacing": 8
+  }
+}
