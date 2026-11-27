@@ -26,6 +26,25 @@ as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR
 
 echo "user: $TARGET_USER ($TARGET_HOME)"
 
+echo "[data drive]"
+if findmnt -q /mnt/data; then
+  ok "/mnt/data mounted from $(findmnt -no SOURCE /mnt/data) ($(findmnt -no FSTYPE /mnt/data), $(df -h --output=avail /mnt/data | tail -1 | tr -d ' ') free)"
+else
+  bad "/mnt/data not mounted"
+fi
+if grep -qE '^[^#].*[ \t]/mnt/data[ \t]' /etc/fstab; then
+  fstabline=$(grep -E '^[^#].*[ \t]/mnt/data[ \t]' /etc/fstab | head -1)
+  case "$fstabline" in
+    *nofail*) ok "fstab entry persisted (nofail)" ;;
+    *)        note "fstab entry has no nofail — a missing disk will block boot" ;;
+  esac
+  case "$fstabline" in
+    *automount*) note "fstab uses x-systemd.automount (mounts on first access, not at boot)" ;;
+  esac
+else
+  bad "no /mnt/data entry in /etc/fstab — will not mount after reboot"
+fi
+
 echo "[ssh]"
 systemctl is-active --quiet sshd && ok "sshd active" || bad "sshd not active"
 ss -tlnH 'sport = :22' | grep -q . && ok "listening on :22" || bad "nothing listening on :22"

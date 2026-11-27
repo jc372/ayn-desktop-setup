@@ -17,6 +17,7 @@ CachyOS/KDE.
 | Board fans | real RPM (`nct6799`) instead of `0 rpm` | `nct6775` with `acpi_enforce_resources=lax` |
 | Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
 | GPU | GTX 1070 usable via `prime-run`, Intel iGPU does encoding | `nvidia-580xx` + `nvidia-prime` |
+| Data drive | `LABEL=Data` ext4 auto-mounted at `/mnt/data` on every boot | `/etc/fstab` entry with `nofail` |
 
 ## Quick start
 
@@ -31,6 +32,21 @@ sudo tailscale up --hostname ayn
 Then log out and back in as the desktop user: Sunshine starts with the graphical
 session and the `ayn.thermal` widget appears in the bar. First visit to
 `https://ayn:47990` asks you to create the web credentials.
+
+## Restore from the data drive (no network needed)
+
+The data disk (`sdb1`, ext4, `LABEL=Data`) carries its own copy of this kit:
+
+```
+/mnt/data/rebuild/ayn-desktop-setup/     live git clone (git pull to update)
+/mnt/data/rebuild/ayn-desktop-setup.tar.gz   snapshot, no .git
+/mnt/data/rebuild/RESTORE.md             the 6 commands + gotchas
+```
+
+So a reimage becomes: mount the data disk, `cd /mnt/data/rebuild/ayn-desktop-setup`,
+`sudo ./install.sh --user jc`. `install.sh` also creates the `/mnt/data` fstab
+entry itself (detected by `LABEL=Data`, override with `DATA_LABEL=`/`DATA_MOUNTPOINT=`),
+so the mount survives the next reimage too.
 
 ## Hardware facts this repo encodes
 

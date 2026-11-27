@@ -143,7 +143,29 @@ if [ "$DO_SUNSHINE" -eq 1 ]; then
   echo "    enabled for $TARGET_USER's graphical session (starts at next login)"
 fi
 
-# ---- 7. bar widget (Omarchy / quickshell) --------------------------------
+# ---- 7. data drive -------------------------------------------------------
+DATA_LABEL="${DATA_LABEL:-Data}"
+DATA_MOUNTPOINT="${DATA_MOUNTPOINT:-/mnt/data}"
+log "data drive (LABEL=$DATA_LABEL -> $DATA_MOUNTPOINT)"
+if UUID=$(blkid -L "$DATA_LABEL" -s UUID -o value 2>/dev/null) && [ -n "$UUID" ]; then
+  FSTYPE=$(blkid -L "$DATA_LABEL" -s TYPE -o value 2>/dev/null || echo ext4)
+  mkdir -p "$DATA_MOUNTPOINT"
+  if grep -q "UUID=$UUID" /etc/fstab; then
+    echo "    already in /etc/fstab"
+  else
+    cp -a /etc/fstab "/etc/fstab.bak-$(date +%Y%m%dT%H%M%S)"
+    printf 'UUID=%s\t%s\t%s\tdefaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s\t0 2\n' \
+      "$UUID" "$DATA_MOUNTPOINT" "$FSTYPE" >> /etc/fstab
+    echo "    added to /etc/fstab (nofail, mounts with local-fs.target)"
+  fi
+  systemctl daemon-reload
+  findmnt -q "$DATA_MOUNTPOINT" || systemctl start "$(systemd-escape --path "$DATA_MOUNTPOINT").mount"
+  findmnt --output TARGET,SOURCE,FSTYPE "$DATA_MOUNTPOINT" || warn "could not mount $DATA_MOUNTPOINT"
+else
+  warn "no filesystem with LABEL=$DATA_LABEL found — skipping (set DATA_LABEL=... to override)"
+fi
+
+# ---- 8. bar widget (Omarchy / quickshell) --------------------------------
 if [ -d /usr/share/omarchy ]; then
   log "quickshell bar widget (ayn.thermal)"
   plugdir="$TARGET_HOME/.config/omarchy/plugins/ayn-thermal"
