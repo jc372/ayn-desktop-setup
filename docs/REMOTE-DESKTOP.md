@@ -77,6 +77,22 @@ a Wayland backend) to stream the real Omarchy UI. That restores quickshell and t
 SUPER bindings, at the cost of a second compositor and the same keyboard-first
 navigation.
 
+## Seat tags on input devices are a trap
+
+Tagging the virtual input devices `ID_SEAT=seat1` (which looks necessary when the
+session lives on seat1) silently kills all input: wlroots filters libinput's udev
+enumeration by the session's seat, and with `LIBSEAT_BACKEND=noop` the session has no
+seat of its own, so anything tagged to another seat is filtered out and never opened.
+Symptom: `swaymsg -t get_inputs` returns `[]` with no error in the log at all.
+
+Only the GPU carries a seat tag. Input devices must stay untagged, and access is by
+file ownership instead (`71-input-uinput.rules` hands `/dev/uinput` and the created
+`event*` nodes to the streaming user).
+
+Related trap: adding the streaming user to group `input` also works, but it lets the
+remote compositor open the **physical** keyboard and mouse — the local user's typing
+then appears in the streamed desktop. Own only the nodes Sunshine creates.
+
 ## Known gaps
 
 - **Audio** needs a PipeWire instance in the streaming user's session; from a

@@ -31,6 +31,13 @@ sleep 1
 # (Sunshine's own devices, on client connect) is noticed.
 "$HOME/.local/bin/input-seed" >>"$LOG" 2>&1 &
 for _ in $(seq 1 20); do pgrep -u "$(id -u)" -f input-seed >/dev/null && break; sleep 0.1; done
+# udev reassigns the node to this user a moment after it appears, and libinput only
+# looks once at startup — wait until the device is actually openable by us
+for _ in $(seq 1 60); do
+  ev=$(awk '/Sunshine Seed Keyboard/{f=1} f&&/Handlers=/{for(i=1;i<=NF;i++) if($i ~ /^event/) {print $i}; exit}' /proc/bus/input/devices 2>/dev/null)
+  [ -n "$ev" ] && [ "$(stat -c %U "/dev/input/$ev" 2>/dev/null)" = "$(id -un)" ] && break
+  sleep 0.1
+done
 
 WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=1 \
   sway -c "$CONF" >>"$LOG" 2>&1 &

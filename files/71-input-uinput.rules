@@ -1,7 +1,9 @@
-# ayn — Sunshine injects input through /dev/uinput; the compositor running the
-# remote desktop must be able to open those devices without owning the seat.
-# The streaming user is in group `input` (installer adds it), and libseat's noop
-# backend then opens them with that user's own credentials.
-KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Sunshine*", OWNER="jc", MODE="0660"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="libvirtualhid*", OWNER="jc", MODE="0660"
+# ayn — Sunshine injects input through /dev/uinput; the remote session must be able
+# to open those devices without owning the seat.
+#
+# Do NOT solve this by putting the streaming user in group `input`: that also lets its
+# compositor read the PHYSICAL keyboard and mouse, so the local user's typing and
+# mouse movement leak into the streamed desktop. Own only what Sunshine creates.
+KERNEL=="uinput", SUBSYSTEM=="misc", OWNER="jc", GROUP="jc", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Sunshine*", OWNER="jc", GROUP="jc", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="libvirtualhid*", OWNER="jc", GROUP="jc", MODE="0660"
