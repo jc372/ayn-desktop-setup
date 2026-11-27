@@ -44,7 +44,7 @@ hidden — `gio mount -l` shows only bare drives. The fix is `x-gvfs-show` (plus
 `systemctl daemon-reload` and a remount. Verify with `gio mount -l`, which should
 grow a `Volume(0): Data` / `Mount(0): Data -> file:///mnt/data` entry.
 
-## Streaming: an always-on headless remote desktop
+## Streaming: an always-on headless remote desktop\n\nFull design, the exact failure modes, and how to reproduce it on another machine:\n[docs/REMOTE-DESKTOP.md](docs/REMOTE-DESKTOP.md).
 
 Sunshine captures a **compositor**, not a display. That single fact drives the
 whole design here:

@@ -130,21 +130,25 @@ if [ "$DO_TRCC" -eq 1 ]; then
   run_user trcc daemon-status 2>/dev/null | head -1 || true
 fi
 
-# ---- 6. Sunshine on an always-on headless remote desktop -----------------
+# ---- 6. Sunshine on a private headless desktop --------------------------
 # Sunshine captures a compositor. Hyprland cannot start without KMS (Aquamarine
-# aborts: "CBackend::create() failed"), so a headless Hyprland is impossible;
-# sway with WLR_BACKENDS=headless renders without DRM or a seat. The remote
-# desktop is therefore sway: it coexists with whoever is at the physical machine
-# and keeps working when they log in or out.
+# aborts), so the remote desktop is sway on the wlroots headless backend. Input
+# is the hard part: Sunshine injects through /dev/uinput, which only a compositor
+# *with a seat* can read — hence the discrete GPU is tagged as seat1 and the
+# session is parked there via PAMName=login.
 if [ "$DO_SUNSHINE" -eq 1 ]; then
-  log "sunshine (headless remote desktop)"
+  log "sunshine (private headless desktop on seat1)"
   pacman -Q sway >/dev/null 2>&1 || pacman -S --needed --noconfirm sway >/dev/null \
     || die "sway is required for the headless remote desktop"
+  pacman -Q swaybg >/dev/null 2>&1 || pacman -S --needed --noconfirm swaybg wmenu >/dev/null || true
+
+  # the streaming user must be able to write /dev/uinput and read the devices it
+  # creates; libinput then opens them directly (libseat's noop backend)
+  id -nG "$TARGET_USER" | tr ' ' '\n' | grep -qx input || usermod -aG input "$TARGET_USER"
 
   install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 700 "$TARGET_HOME/.config/sunshine"
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 600 "$FILES/sunshine.conf" \
           "$TARGET_HOME/.config/sunshine/sunshine.conf"
-
   install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 \
           "$TARGET_HOME/.config/sway" "$TARGET_HOME/.local/bin" \
           "$TARGET_HOME/.local/state" "$TARGET_HOME/.config/systemd/user"
@@ -152,39 +156,34 @@ if [ "$DO_SUNSHINE" -eq 1 ]; then
           "$TARGET_HOME/.config/sway/remote.conf"
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/remote-desktop" \
           "$TARGET_HOME/.local/bin/remote-desktop"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/input-seed" \
+          "$TARGET_HOME/.local/bin/input-seed"
   install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/remote-resize" \
           "$TARGET_HOME/.local/bin/remote-resize"
-  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/remote-desktop.service" \
-          "$TARGET_HOME/.config/systemd/user/remote-desktop.service"
   if [ ! -f "$TARGET_HOME/.config/sunshine/apps.json" ]; then
     install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" \
             "$TARGET_HOME/.config/sunshine/apps.json"
-  else
-    echo "    apps.json already exists — left as is (prep-cmd should call remote-resize)"
   fi
 
-  # exactly one Sunshine per user: two instances collide on 47990 and only one
-  # of them can own the advertised name
+  install -o root -g root -m 644 "$FILES/71-input-uinput.rules" /etc/udev/rules.d/71-input-uinput.rules
+  install -o root -g root -m 644 "$FILES/72-seat1-dgpu.rules" /etc/udev/rules.d/72-seat1-dgpu.rules
+  # the seat rule names one specific PCI slot; drop it on other machines
+  if ! grep -q "$(basename "$(readlink -f /sys/class/drm/card1/device)" 2>/dev/null)" /sys/class/drm/card1/device/uevent 2>/dev/null; then
+    warn "card1 is not the PCI device in 72-seat1-dgpu.rules — adjust the slot before relying on seat1"
+  fi
+  udevadm control --reload
+  udevadm trigger --action=change /sys/class/drm/card1 2>/dev/null || true
+
+  install -o root -g root -m 644 "$FILES/remote-desktop.service" /etc/systemd/system/remote-desktop.service
+  systemctl daemon-reload
+  systemctl enable --now remote-desktop.service >/dev/null 2>&1 || warn "could not enable remote-desktop.service"
+
+  # one Sunshine per user: a graphical-session instance would fight for 47990
   wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants"
-  if [ -e "$wants/app-dev.lizardbyte.app.Sunshine.service" ]; then
-    rm -f "$wants/app-dev.lizardbyte.app.Sunshine.service"
-    echo "    removed the graphical-session Sunshine unit (it would collide on 47990)"
-  fi
-  rm -f "$wants/sunshine-vmon.service"
-
-  if [ -S "/run/user/$TARGET_UID/bus" ]; then
-    user_systemctl daemon-reload
-    user_systemctl disable --now app-dev.lizardbyte.app.Sunshine.service >/dev/null 2>&1 || true
-    user_systemctl disable --now sunshine-vmon.service >/dev/null 2>&1 || true
-    user_systemctl enable remote-desktop.service >/dev/null 2>&1 || true
-    user_systemctl restart remote-desktop.service >/dev/null 2>&1 || true
-    echo "    remote-desktop.service restarted"
-  else
-    echo "    no user manager for $TARGET_USER yet — enable at first login:"
-    echo "      systemctl --user enable --now remote-desktop.service"
-  fi
-  echo "    remote desktop is independent of the graphical session (enabled at default.target)"
-  echo "    capture: sway headless HEADLESS-1 -> VAAPI on the Intel iGPU"
+  rm -f "$wants/app-dev.lizardbyte.app.Sunshine.service" "$wants/sunshine-vmon.service"
+  rm -f "$TARGET_HOME/.config/systemd/user/default.target.wants/remote-desktop.service"
+  echo "    system unit remote-desktop.service: sway on seat1 + Sunshine (login-independent)"
+  echo "    capture: HEADLESS-1 -> VAAPI on the Intel iGPU; input: /dev/uinput via group input"
 fi
 
 # ---- 7. data drive -------------------------------------------------------

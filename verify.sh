@@ -154,9 +154,15 @@ if pacman -Q sunshine >/dev/null 2>&1; then
 
   echo "[remote desktop: sway headless]"
   pacman -Q sway >/dev/null 2>&1 && ok "sway $(pacman -Q sway | awk '{print $2}')" || bad "sway not installed"
-  [ -L "$TARGET_HOME/.config/systemd/user/default.target.wants/remote-desktop.service" ] \
-    && ok "remote-desktop.service enabled at default.target (login-independent)" \
+  systemctl is-enabled remote-desktop.service >/dev/null 2>&1 \
+    && ok "system unit remote-desktop.service enabled (login-independent)" \
     || bad "remote-desktop.service not enabled — the remote desktop will not come up by itself"
+  loginctl list-seats --no-legend 2>/dev/null | grep -qw seat1 \
+    && ok "seat1 exists (discrete GPU tagged as its own seat)" \
+    || note "no seat1 — the session runs without a separate seat"
+  seat=$(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$TARGET_USER" '$3==u && $4=="seat1"{print $1}' | head -1)
+  [ -n "$seat" ] && ok "graphical session $seat for $TARGET_USER on seat1" \
+                 || note "no session on seat1 right now"
   if pgrep -u "$TARGET_USER" -f "sway -c .*remote.conf" >/dev/null; then
     ok "headless sway running (pid $(pgrep -u "$TARGET_USER" -f "sway -c .*remote.conf" | head -1))"
   else
@@ -175,7 +181,7 @@ if pacman -Q sunshine >/dev/null 2>&1; then
       bad "no input devices in the headless compositor — Moonlight keyboard/mouse/gamepad reach nothing"
     fi
   fi
-  as_user systemctl --user is-active remote-desktop.service 2>/dev/null | grep -q '^active' \
+  systemctl is-active remote-desktop.service >/dev/null 2>&1 \
     && ok "remote-desktop.service active" || bad "remote-desktop.service not active"
   ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || bad "nothing listening on :47990"
   code=$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:47990/ 2>/dev/null)

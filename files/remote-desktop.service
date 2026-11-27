@@ -1,16 +1,27 @@
 [Unit]
-Description=headless remote desktop (sway + Sunshine)
+Description=jc remote desktop (headless sway + Sunshine)
 Documentation=https://github.com/jc372/ayn-desktop-setup
-# deliberately NOT graphical-session.target: this desktop does not depend on,
-# and must not compete with, the session on the physical seat
-After=default.target
+After=systemd-logind.service
+Wants=systemd-logind.service
 
 [Service]
 Type=simple
-Environment=XDG_RUNTIME_DIR=/run/user/%U
-ExecStart=%h/.local/bin/remote-desktop
+User=jc
+# PAMName=login creates a real logind session; XDG_SEAT parks it on the discrete
+# GPU's seat so the session is not competing with whoever owns the physical seat.
+PAMName=login
+Environment=XDG_SEAT=seat1
+Environment=XDG_SESSION_TYPE=wayland
+# noop: libseat cannot hand out devices here (logind returns EPERM for uinput
+# devices on a VT-less seat), so libinput opens them directly — the streaming
+# user owns them via the input group and the udev rules.
+Environment=LIBSEAT_BACKEND=noop
+Environment=WLR_BACKENDS=headless,libinput
+Environment=WLR_HEADLESS_OUTPUTS=1
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+ExecStart=/home/jc/.local/bin/remote-desktop
 Restart=on-failure
 RestartSec=5s
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

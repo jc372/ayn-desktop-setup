@@ -1,14 +1,17 @@
 #!/bin/bash
-# remote-desktop — an always-on headless desktop for one user, streamed by Sunshine.
+# remote-desktop — an always-on private desktop for one user, streamed by Sunshine.
 #
-# Why not Hyprland: Aquamarine requires KMS, so a Hyprland session cannot exist
-# without owning a DRM device ("CBackend::create() failed!"). sway with
-# WLR_BACKENDS=headless needs no DRM and no seat, so this desktop is completely
-# independent of who is logged in on the physical machine — it survives them
-# logging in, logging out and rebooting, and never touches the seat.
+# It runs inside a systemd unit whose PAMName=login + XDG_SEAT=seat1 create a
+# real logind session on the discrete GPU's seat. The seat is what makes input
+# possible: Sunshine injects via /dev/uinput and a compositor can only read those
+# devices when it owns a seat.
 #
-# Sunshine captures HEADLESS-1 from this compositor via wlr-screencopy and
-# encodes on the Intel iGPU (VAAPI).
+# Hyprland cannot run here (Aquamarine requires KMS); sway on the wlroots
+# headless backend needs no DRM, renders HEADLESS-1, and libinput hands it
+# Sunshine's virtual devices.
+#
+# NOTE: processes run in a PAM session scope, so systemd cannot kill them with
+# the unit — this script is the sole owner and cleans up after itself.
 set -u
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -16,20 +19,24 @@ CONF="$HOME/.config/sway/remote.conf"
 LOG="$HOME/.local/state/remote-desktop.log"
 mkdir -p "$(dirname "$LOG")"
 
-# Identify *our* compositor precisely: sway names its sockets wayland-N and
-# sway-ipc.<uid>.<pid>.sock, and leftovers from a killed session make
-# "newest file wins" unreliable, so resolve by pid.
-sway_pid() { pgrep -u "$(id -u)" -f "sway -c $CONF" | head -1; }
+# a previous run (or an orphaned one) must not be adopted: it would carry the
+# old backend set and silently skip libinput
+for p in $(pgrep -u "$(id -u)" -f "sway -c $CONF") $(pgrep -u "$(id -u)" -f "input-seed"); do
+  kill "$p" 2>/dev/null || true
+done
+sleep 1
 
-if [ -z "$(sway_pid)" ]; then
-  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
-    sway -c "$CONF" >>"$LOG" 2>&1 &
-  sleep 1
-fi
+# libinput initialises once, at startup; with zero devices wlroots gives up and
+# never hotplugs. An inert seed device is created first so that later hotplug
+# (Sunshine's own devices, on client connect) is noticed.
+"$HOME/.local/bin/input-seed" >>"$LOG" 2>&1 &
+for _ in $(seq 1 20); do pgrep -u "$(id -u)" -f input-seed >/dev/null && break; sleep 0.1; done
 
+WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=1 \
+  sway -c "$CONF" >>"$LOG" 2>&1 &
 pid=""
-for _ in $(seq 1 40); do
-  pid=$(sway_pid)
+for _ in $(seq 1 60); do
+  pid=$(pgrep -u "$(id -u)" -f "sway -c $CONF" | head -1)
   [ -n "$pid" ] && [ -S "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock" ] && break
   sleep 0.25
 done
@@ -39,8 +46,6 @@ if [ -z "$pid" ] || [ ! -S "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock" ]; the
 fi
 export SWAYSOCK="$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock"
 
-# the wayland socket sway created lives next to the ipc socket; take it from the
-# compositor itself rather than guessing by mtime
 wl=$(ls -1t "$XDG_RUNTIME_DIR"/wayland-[0-9] 2>/dev/null | head -1)
 if [ -z "$wl" ]; then
   echo "no wayland socket next to $SWAYSOCK" >&2
@@ -48,6 +53,5 @@ if [ -z "$wl" ]; then
 fi
 export WAYLAND_DISPLAY="$(basename "$wl")"
 
-# a headless session has no tray, and this Sunshine treats a failed tray as fatal
 export QT_QPA_PLATFORM=offscreen
 exec /usr/bin/sunshine "$HOME/.config/sunshine/sunshine.conf" >>"$LOG" 2>&1

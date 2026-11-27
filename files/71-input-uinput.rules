@@ -1,0 +1,7 @@
+# ayn — Sunshine injects input through /dev/uinput; the compositor running the
+# remote desktop must be able to open those devices without owning the seat.
+# The streaming user is in group `input` (installer adds it), and libseat's noop
+# backend then opens them with that user's own credentials.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Sunshine*", OWNER="jc", MODE="0660"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="libvirtualhid*", OWNER="jc", MODE="0660"

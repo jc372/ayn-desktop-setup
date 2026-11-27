@@ -1,0 +1,27 @@
+#!/usr/bin/python3
+"""input-seed — an inert virtual keyboard that exists only so libinput has one
+device to initialise with. Without it, wlroots' libinput backend gives up
+("no input devices") and then never sees Sunshine's hotplugged devices.
+
+Named Sunshine* on purpose: udev assigns it to seat1 and to the streaming user,
+exactly like Sunshine's own devices. It never emits a single event."""
+import ctypes, os, signal, sys, time
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+UI_DEV_CREATE, UI_DEV_DESTROY, UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_SETUP = 0x5501, 0x5502, 0x40045564, 0x40045565, 0x405c5503
+class InputId(ctypes.Structure):
+    _fields_ = [("bustype", ctypes.c_uint16), ("vendor", ctypes.c_uint16),
+                ("product", ctypes.c_uint16), ("version", ctypes.c_uint16)]
+class UinputSetup(ctypes.Structure):
+    _fields_ = [("id", InputId), ("name", ctypes.c_char * 80), ("ff_effects_max", ctypes.c_uint32)]
+fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+libc.ioctl(fd, UI_SET_EVBIT, 1)
+for k in (30, 31, 32, 28, 57):
+    libc.ioctl(fd, UI_SET_KEYBIT, k)
+s = UinputSetup(); s.id = InputId(3, 0, 0, 1); s.name = b"Sunshine Seed Keyboard"
+if libc.ioctl(fd, UI_DEV_SETUP, ctypes.byref(s)) < 0:
+    sys.exit("UI_DEV_SETUP: " + os.strerror(ctypes.get_errno()))
+if libc.ioctl(fd, UI_DEV_CREATE) < 0:
+    sys.exit("UI_DEV_CREATE: " + os.strerror(ctypes.get_errno()))
+signal.signal(signal.SIGTERM, lambda *a: (libc.ioctl(fd, UI_DEV_DESTROY), os.close(fd), sys.exit(0)))
+while True:
+    time.sleep(3600)

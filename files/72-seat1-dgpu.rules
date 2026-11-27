@@ -1,0 +1,7 @@
+# ayn — the discrete GPU is its own seat, so the remote session can live there
+# while the physical monitor stays with the iGPU (seat0). Tagged by PCI slot, so
+# swapping the card keeps the same seat.
+SUBSYSTEM=="pci", KERNEL=="0000:01:00.0", ENV{ID_SEAT}="seat1"
+SUBSYSTEM=="drm", KERNEL=="card1", ENV{ID_SEAT}="seat1"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Sunshine*", ENV{ID_SEAT}="seat1", TAG+="seat"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="libvirtualhid*", ENV{ID_SEAT}="seat1", TAG+="seat"
