@@ -2,14 +2,13 @@
 # remote-desktop — an always-on headless desktop for one user, streamed by Sunshine.
 #
 # Why not Hyprland: Aquamarine requires KMS, so a Hyprland session cannot exist
-# without owning a DRM device ("CBackend::create() failed"). sway with
+# without owning a DRM device ("CBackend::create() failed!"). sway with
 # WLR_BACKENDS=headless needs no DRM and no seat, so this desktop is completely
 # independent of who is logged in on the physical machine — it survives them
 # logging in, logging out and rebooting, and never touches the seat.
 #
 # Sunshine captures HEADLESS-1 from this compositor via wlr-screencopy and
-# encodes on the Intel iGPU (VAAPI). Install as a systemd --user unit at
-# default.target so it comes up with linger, logged in or not.
+# encodes on the Intel iGPU (VAAPI).
 set -u
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -17,24 +16,37 @@ CONF="$HOME/.config/sway/remote.conf"
 LOG="$HOME/.local/state/remote-desktop.log"
 mkdir -p "$(dirname "$LOG")"
 
-if ! pgrep -u "$(id -u)" -f "sway -c $CONF" >/dev/null; then
+# Identify *our* compositor precisely: sway names its sockets wayland-N and
+# sway-ipc.<uid>.<pid>.sock, and leftovers from a killed session make
+# "newest file wins" unreliable, so resolve by pid.
+sway_pid() { pgrep -u "$(id -u)" -f "sway -c $CONF" | head -1; }
+
+if [ -z "$(sway_pid)" ]; then
   WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
     sway -c "$CONF" >>"$LOG" 2>&1 &
   sleep 1
 fi
 
-# sway names its socket wayland-N; discover it rather than guessing
-sock=""
+pid=""
 for _ in $(seq 1 40); do
-  sock=$(ls -1t "$XDG_RUNTIME_DIR"/wayland-[0-9] 2>/dev/null | head -1)
-  if [ -n "$sock" ] && swaymsg -t get_outputs >/dev/null 2>&1; then break; fi
+  pid=$(sway_pid)
+  [ -n "$pid" ] && [ -S "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock" ] && break
   sleep 0.25
 done
-if [ -z "$sock" ]; then
-  echo "no wayland socket appeared; is sway running?" >&2
+if [ -z "$pid" ] || [ ! -S "$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock" ]; then
+  echo "sway did not come up (no ipc socket for pid ${pid:-unknown})" >&2
   exit 1
 fi
-export WAYLAND_DISPLAY="$(basename "$sock")"
+export SWAYSOCK="$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$pid.sock"
+
+# the wayland socket sway created lives next to the ipc socket; take it from the
+# compositor itself rather than guessing by mtime
+wl=$(ls -1t "$XDG_RUNTIME_DIR"/wayland-[0-9] 2>/dev/null | head -1)
+if [ -z "$wl" ]; then
+  echo "no wayland socket next to $SWAYSOCK" >&2
+  exit 1
+fi
+export WAYLAND_DISPLAY="$(basename "$wl")"
 
 # a headless session has no tray, and this Sunshine treats a failed tray as fatal
 export QT_QPA_PLATFORM=offscreen
