@@ -1,0 +1,20 @@
+#!/bin/bash
+# ayn — stream start/stop hook.
+#
+# This deliberately does NOT touch outputs any more. Disabling the physical panel
+# makes plasmashell re-flow and re-assign its panel to the virtual screen (clamped to
+# 1920 wide), which wrecks the desktop layout. The stream captures the physical panel
+# itself, so all that is needed is locking the session: the desk is secure and the
+# stream shows the locker until the right password is typed over Moonlight.
+set -u
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+case "${1:-}" in
+  start)
+    qdbus6 org.freedesktop.ScreenSaver /ScreenSaver Lock >/dev/null 2>&1 || true
+    ;;
+  stop)
+    : # leave the session locked; unlocking is the user's decision
+    ;;
+  *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac

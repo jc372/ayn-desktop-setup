@@ -18,6 +18,7 @@ TARGET_USER=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --user) TARGET_USER="$2"; shift 2 ;;
+    --vkms) WANT_VKMS=1; shift ;;
     -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -39,8 +40,15 @@ as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR
 user_ctl() { as_user systemctl --user "$@"; }
 log "desktop user: $TARGET_USER ($TARGET_HOME)"
 
-# ---- 1. VKMS as the virtual monitor -----------------------------------------
-log "vkms virtual DRM device"
+# ---- 1. VKMS (opt-in only: --vkms) -----------------------------------------
+# A virtual output is NOT the default. Verified the hard way: in a single Plasma
+# session, an absolute mouse is mapped across the whole screen *layout*, so a
+# virtual monitor only carries the pointer if it is the ONLY output — and switching
+# the physical panel off makes plasmashell re-flow and re-assign its panel, clamped
+# to the virtual screen's width. Capturing the physical panel keeps one display, one
+# pointer and one layout intact (the laptop situation, where this just works).
+if [ "${1:-}" = "--vkms" ] || [ "${WANT_VKMS:-0}" = "1" ]; then
+log "vkms virtual DRM device (opt-in)"
 install -m 644 "$FILES/vkms.conf" /etc/modules-load.d/vkms.conf
 modprobe vkms
 ls /sys/class/drm/*Virtual-1 >/dev/null 2>&1 || die "vkms loaded but no Virtual-1 connector appeared"
@@ -51,6 +59,7 @@ udevadm control --reload
 udevadm trigger --subsystem-match=drm
 usermod -aG video "$TARGET_USER"
 echo "    Virtual-1: $(ls -d /sys/class/drm/*Virtual-1 | head -1)"
+fi
 
 # ---- 2. session-start wiring ------------------------------------------------
 log "session units (virtual monitor, lock at boot)"
