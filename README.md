@@ -1,5 +1,9 @@
 # ayn-desktop-setup
 
+> Status 2026-11-27: this box is being reimaged to CachyOS — see
+> [docs/WHY-BACK-TO-CACHYOS.md](docs/WHY-BACK-TO-CACHYOS.md) for why, and what
+> still applies on KDE.
+
 Reproducible remote access + thermal telemetry for the **ayn** workstation
 (ASUS Z890 AYW GAMING WIFI W, Core Ultra / Arrow Lake-S, GTX 1070, Thermalright
 ARGB cooler, Omarchy 4.5). Written after the box was reimaged and every previous
