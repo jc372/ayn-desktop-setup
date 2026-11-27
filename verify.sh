@@ -22,7 +22,7 @@ fails=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fails=$((fails+1)); }
 note() { printf '  ---- %s\n' "$*"; }
-as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" PATH=/usr/local/bin:/usr/bin "$@"; }
+as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TARGET_UID/bus" PATH=/usr/local/bin:/usr/bin "$@"; }
 
 echo "user: $TARGET_USER ($TARGET_HOME)"
 
