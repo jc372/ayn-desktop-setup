@@ -164,6 +164,17 @@ if pacman -Q sunshine >/dev/null 2>&1; then
   fi
   mode=$(as_user "$TARGET_HOME/.local/bin/remote-resize" status 2>/dev/null | tr -d '\r')
   [ -n "$mode" ] && ok "output: $mode" || bad "remote-resize could not read HEADLESS-1"
+  rpid=$(pgrep -u "$TARGET_USER" -f "sway -c .*remote.conf" | head -1)
+  if [ -n "$rpid" ]; then
+    ninp=$(runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" \
+             SWAYSOCK="/run/user/$TARGET_UID/sway-ipc.$TARGET_UID.$rpid.sock" \
+             swaymsg -t get_inputs 2>/dev/null | jq 'length' 2>/dev/null || echo 0)
+    if [ "${ninp:-0}" -gt 0 ]; then
+      ok "input devices visible to the compositor: $ninp"
+    else
+      bad "no input devices in the headless compositor — Moonlight keyboard/mouse/gamepad reach nothing"
+    fi
+  fi
   as_user systemctl --user is-active remote-desktop.service 2>/dev/null | grep -q '^active' \
     && ok "remote-desktop.service active" || bad "remote-desktop.service not active"
   ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || bad "nothing listening on :47990"
