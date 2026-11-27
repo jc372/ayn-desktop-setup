@@ -54,7 +54,7 @@ fi
 lock_wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/omarchy-lock-at-boot.service"
 [ -L "$lock_wants" ] && ok "lock-at-boot wired into the graphical session" || bad "lock-at-boot unit not wired in"
 [ -x /usr/local/bin/omarchy-lock-at-boot ] && ok "lock-at-boot helper installed" || bad "lock-at-boot helper missing"
-lockstate=$(as_user omarchy-shell -q lock status 2>/dev/null || true)
+lockstate=$(as_user omarchy-shell lock status 2>/dev/null || true)
 case "$lockstate" in
   *'"locked":true'*)  ok "session is currently locked" ;;
   *'"locked":false'*) note "session unlocked right now (autologin boots lock ~8s after the session starts)" ;;
@@ -131,7 +131,7 @@ else
   note "bar widget installed but not in the bar (enable: omarchy plugin enable ayn.thermal right)"
 fi
 if pgrep -u "$TARGET_USER" -c quickshell >/dev/null 2>&1; then
-  ok "quickshell running for $TARGET_USER — widget is live"
+  ok "quickshell running for $TARGET_USER"
 else
   note "no quickshell process for $TARGET_USER (log in to load the widget)"
 fi
