@@ -147,8 +147,10 @@ fi
 DATA_LABEL="${DATA_LABEL:-Data}"
 DATA_MOUNTPOINT="${DATA_MOUNTPOINT:-/mnt/data}"
 log "data drive (LABEL=$DATA_LABEL -> $DATA_MOUNTPOINT)"
-if UUID=$(blkid -L "$DATA_LABEL" -s UUID -o value 2>/dev/null) && [ -n "$UUID" ]; then
-  FSTYPE=$(blkid -L "$DATA_LABEL" -s TYPE -o value 2>/dev/null || echo ext4)
+DATA_DEV=$(blkid -L "$DATA_LABEL" 2>/dev/null || true)
+if [ -n "$DATA_DEV" ]; then
+  UUID=$(blkid -s UUID -o value "$DATA_DEV")
+  FSTYPE=$(blkid -s TYPE -o value "$DATA_DEV" || echo ext4)
   mkdir -p "$DATA_MOUNTPOINT"
   if grep -q "UUID=$UUID" /etc/fstab; then
     echo "    already in /etc/fstab"
@@ -159,7 +161,7 @@ if UUID=$(blkid -L "$DATA_LABEL" -s UUID -o value 2>/dev/null) && [ -n "$UUID" ]
     echo "    added to /etc/fstab (nofail, mounts with local-fs.target)"
   fi
   systemctl daemon-reload
-  findmnt -q "$DATA_MOUNTPOINT" || systemctl start "$(systemd-escape --path "$DATA_MOUNTPOINT").mount"
+  mountpoint -q "$DATA_MOUNTPOINT" || systemctl start "$(systemd-escape --path "$DATA_MOUNTPOINT").mount"
   findmnt --output TARGET,SOURCE,FSTYPE "$DATA_MOUNTPOINT" || warn "could not mount $DATA_MOUNTPOINT"
 else
   warn "no filesystem with LABEL=$DATA_LABEL found — skipping (set DATA_LABEL=... to override)"
