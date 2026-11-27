@@ -18,7 +18,7 @@ CachyOS/KDE.
 | Board fans | real RPM (`nct6799`) instead of `0 rpm` | `nct6775` with `acpi_enforce_resources=lax` |
 | Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
 | GPU | GTX 1070 usable via `prime-run`, Intel iGPU does encoding | `nvidia-580xx` + `nvidia-prime` |
-| Data drive | `LABEL=Data` ext4 auto-mounted at `/mnt/data` on every boot | `/etc/fstab` entry with `nofail` |
+| Data drive | `LABEL=Data` ext4 auto-mounted at `/mnt/data` on every boot, and visible in Files | `/etc/fstab` entry with `nofail` + `x-gvfs-show` |
 | Boot | boots straight into the desktop and locks itself, so the session (and Sunshine) is always up | SDDM autologin + `omarchy-lock-at-boot` user unit |
 
 ## Quick start
@@ -34,6 +34,15 @@ sudo tailscale up --hostname ayn
 Then log out and back in as the desktop user: Sunshine starts with the graphical
 session and the `ayn.thermal` widget appears in the bar. First visit to
 `https://ayn:47990` asks you to create the web credentials.
+
+### Why the data drive needs `x-gvfs-show`
+
+GNOME Files only lists mounts the GLib volume monitor considers user-visible.
+A root fstab mount under /mnt reports `HintSystem: true` via udisks2 and is
+hidden — `gio mount -l` shows only bare drives. The fix is `x-gvfs-show` (plus
+`x-gvfs-name=` / `x-gvfs-icon=` for a nicer label) in the fstab options, then a
+`systemctl daemon-reload` and a remount. Verify with `gio mount -l`, which should
+grow a `Volume(0): Data` / `Mount(0): Data -> file:///mnt/data` entry.
 
 ## Virtual monitor
 

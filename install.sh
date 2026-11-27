@@ -174,13 +174,34 @@ if [ -n "$DATA_DEV" ]; then
   UUID=$(blkid -s UUID -o value "$DATA_DEV")
   FSTYPE=$(blkid -s TYPE -o value "$DATA_DEV" || echo ext4)
   mkdir -p "$DATA_MOUNTPOINT"
+  OPTS="defaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s,x-gvfs-show,x-gvfs-name=$DATA_LABEL,x-gvfs-icon=drive-harddisk"
   if grep -q "UUID=$UUID" /etc/fstab; then
-    echo "    already in /etc/fstab"
+    if grep "UUID=$UUID" /etc/fstab | grep -q 'x-gvfs-show'; then
+      echo "    already in /etc/fstab (with x-gvfs-show)"
+    else
+      # present but invisible in GNOME Files: rewrite the line with the gvfs hints
+      cp -a /etc/fstab "/etc/fstab.bak-$(date +%Y%m%dT%H%M%S)"
+      UUID="$UUID" MP="$DATA_MOUNTPOINT" FS="$FSTYPE" OPTS="$OPTS" python3 - <<'PY'
+import os, re
+uuid, mp, fs, opts = (os.environ[k] for k in ("UUID", "MP", "FS", "OPTS"))
+p = "/etc/fstab"
+out = []
+for line in open(p).read().splitlines():
+    if line.startswith(f"UUID={uuid}"):
+        out.append(f"UUID={uuid}\t{mp}\t{fs}\t{opts}\t0 2")
+    else:
+        out.append(line)
+open(p, "w").write("\n".join(out) + "\n")
+PY
+      echo "    /etc/fstab: added x-gvfs-show so the drive lists in Files"
+      systemctl daemon-reload
+      umount "$DATA_MOUNTPOINT" 2>/dev/null || true
+      mount "$DATA_MOUNTPOINT" 2>/dev/null || true
+    fi
   else
     cp -a /etc/fstab "/etc/fstab.bak-$(date +%Y%m%dT%H%M%S)"
-    printf 'UUID=%s\t%s\t%s\tdefaults,nosuid,nodev,nofail,x-systemd.device-timeout=10s\t0 2\n' \
-      "$UUID" "$DATA_MOUNTPOINT" "$FSTYPE" >> /etc/fstab
-    echo "    added to /etc/fstab (nofail, mounts with local-fs.target)"
+    printf 'UUID=%s\t%s\t%s\t%s\t0 2\n' "$UUID" "$DATA_MOUNTPOINT" "$FSTYPE" "$OPTS" >> /etc/fstab
+    echo "    added to /etc/fstab (nofail, x-gvfs-show, mounts with local-fs.target)"
   fi
   systemctl daemon-reload
   mountpoint -q "$DATA_MOUNTPOINT" || systemctl start "$(systemd-escape --path "$DATA_MOUNTPOINT").mount"
