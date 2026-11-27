@@ -18,6 +18,7 @@ CachyOS/KDE.
 | Bar widget | CPU/GPU °C + fan RPM in the Omarchy bar | quickshell plugin `ayn.thermal` |
 | GPU | GTX 1070 usable via `prime-run`, Intel iGPU does encoding | `nvidia-580xx` + `nvidia-prime` |
 | Data drive | `LABEL=Data` ext4 auto-mounted at `/mnt/data` on every boot | `/etc/fstab` entry with `nofail` |
+| Boot | boots straight into the desktop and locks itself, so the session (and Sunshine) is always up | SDDM autologin + `omarchy-lock-at-boot` user unit |
 
 ## Quick start
 
@@ -32,6 +33,23 @@ sudo tailscale up --hostname ayn
 Then log out and back in as the desktop user: Sunshine starts with the graphical
 session and the `ayn.thermal` widget appears in the bar. First visit to
 `https://ayn:47990` asks you to create the web credentials.
+
+## Boot behaviour
+
+`/etc/sddm.conf.d/30-autologin.conf` logs `jc` into Hyprland at boot, so Sunshine,
+the TRCC daemon and the tailnet come up without anyone at the keyboard.
+`omarchy-lock-at-boot.service` then locks the session ~8 s after it starts — but
+only when the session began within 5 minutes of boot, so a manual login later in
+the day is not locked out. The guard prints its decision to the journal:
+
+    journalctl --user -u omarchy-lock-at-boot -b
+
+Test the lock path without waiting for a reboot (this locks the screen):
+
+    /usr/local/bin/omarchy-lock-at-boot --force
+
+The idle service only runs the screensaver + lock; nothing here suspends the
+machine, so it stays reachable.
 
 ## Restore from the data drive (no network needed)
 

@@ -54,11 +54,12 @@ fi
 lock_wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/omarchy-lock-at-boot.service"
 [ -L "$lock_wants" ] && ok "lock-at-boot wired into the graphical session" || bad "lock-at-boot unit not wired in"
 [ -x /usr/local/bin/omarchy-lock-at-boot ] && ok "lock-at-boot helper installed" || bad "lock-at-boot helper missing"
-if loginctl show-session "$(loginctl list-sessions --no-legend | awk -v u="$TARGET_USER" '$3==u && $4=="seat0"{print $1}' | head -1)" -p LockedHint 2>/dev/null | grep -q 'LockedHint=yes'; then
-  ok "session is currently locked"
-else
-  note "session not locked right now (locks after an autologin boot, or on idle)"
-fi
+lockstate=$(as_user omarchy-shell -q lock status 2>/dev/null || true)
+case "$lockstate" in
+  *'"locked":true'*)  ok "session is currently locked" ;;
+  *'"locked":false'*) note "session unlocked right now (autologin boots lock ~8s after the session starts)" ;;
+  *)                  note "lock state unknown (shell not running for $TARGET_USER)" ;;
+esac
 
 echo "[ssh]"
 systemctl is-active --quiet sshd && ok "sshd active" || bad "sshd not active"
