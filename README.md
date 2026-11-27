@@ -44,6 +44,30 @@ hidden — `gio mount -l` shows only bare drives. The fix is `x-gvfs-show` (plus
 `systemctl daemon-reload` and a remount. Verify with `gio mount -l`, which should
 grow a `Volume(0): Data` / `Mount(0): Data -> file:///mnt/data` entry.
 
+## Multiple users at once
+
+Omarchy is single-session by design: `omarchy system` offers only logout / reboot /
+shutdown / lock, and SDDM hands the seat to one graphical session at a time. That
+is a UI gap, not a limitation — SDDM implements org.freedesktop.DisplayManager.Seat
+with `CanSwitch = true`, so fast user switching works with one D-Bus call:
+
+    busctl call org.freedesktop.DisplayManager \
+      /org/freedesktop/DisplayManager/Seat0 \
+      org.freedesktop.DisplayManager.Seat SwitchToGreeter
+
+`files/omarchy-switch-user` does exactly that and the installer binds it to
+`SUPER + ALT + S`. The greeter appears on a spare VT, the inviter's session keeps
+running, and the second account logs in on another VT. Come back with
+Ctrl+Alt+F1..F4 (Hyprland passes the VT switch to logind), or from the other
+session:
+
+    busctl call org.freedesktop.DisplayManager /org/freedesktop/DisplayManager/Seat0 \
+      org.freedesktop.DisplayManager.Seat SwitchToUser ss <user> ""
+
+Keep in mind shared *state* while two users are live: each has their own
+PipeWire/D-Bus/Steam session, and a Steam library owned by one user is not
+writable by the other (fix with a shared directory + group if that matters).
+
 ## Virtual monitor
 
 Sunshine captures a Hyprland **headless output**, not the physical 5120x1440 panel:

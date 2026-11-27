@@ -236,7 +236,28 @@ if [ "$DO_AUTOLOGIN" -eq 1 ]; then
   echo "    (a manual login later than 5 min after boot is not locked)"
 fi
 
-# ---- 9. bar widget (Omarchy / quickshell) --------------------------------
+# ---- 9. switch-user (Omarchy / Hyprland) ---------------------------------
+if [ -d /usr/share/omarchy ] && [ "${DO_SWITCH_USER:-1}" -eq 1 ]; then
+  log "fast user switching"
+  # Omarchy has no switch-user action; SDDM implements the DisplayManager D-Bus
+  # interface with CanSwitch=true, so one call hands the seat to the greeter and
+  # this session keeps running on its own VT.
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/omarchy-switch-user" \
+          "$TARGET_HOME/.local/bin/omarchy-switch-user"
+  binds="$TARGET_HOME/.config/hypr/bindings.lua"
+  if [ -f "$binds" ] && ! grep -q 'omarchy-switch-user' "$binds"; then
+    cp -a "$binds" "$binds.bak-$(date +%Y%m%dT%H%M%S)"
+    printf '\n-- Switch user: hand the seat to the SDDM greeter on a spare VT.\n-- This session keeps running, so a second account can log in at once.\no.bind("SUPER + ALT + S", "Switch user", "%s/.local/bin/omarchy-switch-user")\n' \
+      "$TARGET_HOME" >> "$binds"
+    chown "$TARGET_USER:$TARGET_USER" "$binds"
+    echo "    bound SUPER + ALT + S -> switch user (hyprctl reload to activate)"
+  else
+    echo "    binding already present"
+  fi
+fi
+
+# ---- 10. bar widget (Omarchy / quickshell) -------------------------------
 if [ -d /usr/share/omarchy ]; then
   log "quickshell bar widget (ayn.thermal)"
   plugdir="$TARGET_HOME/.config/omarchy/plugins/ayn-thermal"
