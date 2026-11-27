@@ -1,57 +1,114 @@
 #!/usr/bin/env bash
-# Check every piece ayn-desktop-setup installs. Read-only. Exit code = failures.
+# Check every piece ayn-desktop-setup installs. Read-only; exits with the
+# number of failed checks. Needs root (reads the desktop user's private home
+# and asks ufw for its rules), so it re-execs itself through sudo.
 set -uo pipefail
-TARGET_USER="${1:-$(ls -1 /home | head -1)}"
+
+if [ "$(id -u)" -ne 0 ]; then
+  exec sudo -n "$0" "$@" || { echo "verify.sh needs root: sudo $0 $*" >&2; exit 1; }
+fi
+
+TARGET_USER="${1:-}"
+if [ -z "$TARGET_USER" ]; then
+  for home in /home/*; do
+    [ -d "$home/.config/hypr" ] && { TARGET_USER=$(basename "$home"); break; }
+  done
+fi
+[ -n "$TARGET_USER" ] || { echo "usage: $0 <desktop-user>" >&2; exit 1; }
+TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+TARGET_UID=$(id -u "$TARGET_USER")
+
 fails=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fails=$((fails+1)); }
 note() { printf '  ---- %s\n' "$*"; }
-as_user() { runuser -u "$TARGET_USER" -- env HOME="/home/$TARGET_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$TARGET_USER")" "$@"; }
+as_user() { runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" XDG_RUNTIME_DIR="/run/user/$TARGET_UID" PATH=/usr/local/bin:/usr/bin "$@"; }
 
-echo "user: $TARGET_USER"
+echo "user: $TARGET_USER ($TARGET_HOME)"
 
 echo "[ssh]"
 systemctl is-active --quiet sshd && ok "sshd active" || bad "sshd not active"
-ss -tlnH 'sport = :22' | grep -q . && ok "listening on :22" || bad "nothing on :22"
+ss -tlnH 'sport = :22' | grep -q . && ok "listening on :22" || bad "nothing listening on :22"
 
 echo "[tailscale]"
 systemctl is-active --quiet tailscaled && ok "tailscaled active" || bad "tailscaled not active"
-tailscale status >/dev/null 2>&1 && ok "logged in: $(tailscale status | head -1 | cut -c1-40)" || bad "not logged in (tailscale up)"
+if tailscale status >/dev/null 2>&1; then
+  ok "logged in: $(tailscale status | head -1 | awk '{print $1, $2}')"
+else
+  bad "not logged in — run: sudo tailscale up --hostname ayn"
+fi
 
 echo "[firewall]"
 if ufw status 2>/dev/null | grep -q 'Status: active'; then
-  ufw status | grep -q '22/tcp' && ok "22/tcp allowed" || bad "22/tcp not allowed"
+  ufw status | grep -q '22/tcp'          && ok "22/tcp allowed"  || bad "22/tcp not allowed"
   ufw status | grep -q '47984:47990/tcp' && ok "sunshine tcp allowed" || bad "sunshine tcp not allowed"
+  ufw status | grep -q '47998:48010/udp' && ok "sunshine udp allowed" || bad "sunshine udp not allowed"
+  ufw status | grep -q 'tailscale0'      && ok "tailnet interface allowed" || note "tailscale0 rule missing (tailnet inbound will be dropped)"
 else
-  note "ufw inactive"
+  note "ufw inactive — no host firewall to configure"
 fi
 
 echo "[gpu]"
-nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null | grep -q . \
-  && ok "nvidia: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)" || bad "nvidia-smi failed"
-vulkaninfo --summary 2>/dev/null | grep -q 'NVIDIA GeForce' && ok "vulkan sees the NVIDIA GPU" || bad "no NVIDIA Vulkan device"
-ls /dev/dri/renderD128 >/dev/null 2>&1 && ok "DRM render nodes present" || bad "no /dev/dri/renderD*"
+if nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1; then
+  ok "nvidia: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
+  ok "$(nvidia-smi --query-gpu=pstate,temperature.gpu,power.draw,utilization.gpu --format=csv,noheader | sed 's/^/now: /')"
+else
+  bad "nvidia-smi failed"
+fi
+vulkaninfo --summary 2>/dev/null | grep -q 'NVIDIA GeForce' && ok "vulkan enumerates the NVIDIA GPU" || bad "no NVIDIA Vulkan device"
+[ -e /dev/dri/renderD128 ] && ok "DRM render nodes present" || bad "no /dev/dri/renderD*"
 
-echo "[fans]"
-grep -lq . /sys/class/hwmon/hwmon*/fan1_input 2>/dev/null && \
-  ok "fan tach: $(for f in /sys/class/hwmon/hwmon*/fan1_input; do echo -n "$(cat "$f" 2>/dev/null) "; done) rpm" || bad "no fan tachometers (nct6775 not loaded)"
+echo "[fans / nct6775]"
+tach=""
+for f in /sys/class/hwmon/hwmon*/fan*_input; do
+  v=$(cat "$f" 2>/dev/null) || continue
+  [ "${v:-0}" -gt 0 ] && tach="$tach $(basename "$(dirname "$f")")/$(basename "$f" _input)=$v"
+done
+[ -n "$tach" ] && ok "fan tach:${tach}" || bad "no fan tachometers — nct6775 not loaded (acpi_enforce_resources=lax)"
 
 echo "[trcc / cooler]"
-pacman -Q trcc-linux >/dev/null 2>&1 && ok "trcc $(pacman -Q trcc-linux | awk '{print $2}')" || bad "trcc not installed"
-as_user trcc daemon-status 2>/dev/null | grep -q running && ok "trcc daemon running for $TARGET_USER" || bad "trcc daemon not reachable"
-as_user trcc status 2>/dev/null | grep -q 'LED 0' && ok "cooler device detected" || bad "cooler device not detected"
-as_user trcc status 2>/dev/null | grep -oE 'mode: *[A-Z_]+' | head -1 | sed 's/^/  ---- /'
+if pacman -Q trcc-linux >/dev/null 2>&1; then
+  ok "trcc $(pacman -Q trcc-linux | awk '{print $2}')"
+  as_user trcc daemon-status 2>/dev/null | grep -q running && ok "trcc daemon running for $TARGET_USER" || bad "trcc daemon not reachable"
+  if as_user trcc status 2>/dev/null | grep -q 'LED 0'; then
+    ok "cooler detected: $(as_user trcc status 2>/dev/null | grep -m1 'LED 0')"
+    note "$(as_user trcc status 2>/dev/null | grep -E 'mode:|temp source|brightness' | tr '\n' ' ')"
+  else
+    bad "cooler device not detected"
+  fi
+  getent group trcc | grep -qw "$TARGET_USER" && ok "$TARGET_USER in group trcc" || bad "$TARGET_USER not in group trcc"
+else
+  bad "trcc not installed"
+fi
 
 echo "[telemetry]"
-as_user /home/$TARGET_USER/.config/omarchy/plugins/ayn-thermal/thermals.sh 2>/dev/null | sed 's/^/  ---- /'
-[ -f /home/$TARGET_USER/.config/omarchy/plugins/ayn-thermal/Thermal.qml ] && ok "bar widget installed" || bad "bar widget missing"
-jq -e '.bar.layout.right[]? | select(.id == "ayn.thermal")' /home/$TARGET_USER/.config/omarchy/shell.json >/dev/null 2>&1 \
-  && ok "bar widget in shell.json" || bad "bar widget not in shell.json"
+plugin="$TARGET_HOME/.config/omarchy/plugins/ayn-thermal"
+if [ -x "$plugin/thermals.sh" ]; then
+  ok "telemetry script present"
+  note "$(as_user "$plugin/thermals.sh")"
+else
+  bad "thermals.sh missing"
+fi
+[ -f "$plugin/Thermal.qml" ] && ok "bar widget present" || bad "Thermal.qml missing"
+if jq -e '.bar.layout.right[]? | select(.id == "ayn.thermal")' "$TARGET_HOME/.config/omarchy/shell.json" >/dev/null 2>&1; then
+  ok "bar widget registered in shell.json"
+else
+  bad "bar widget not in shell.json"
+fi
+[ -d /usr/share/omarchy ] && [ "$(as_user pgrep -c quickshell 2>/dev/null || echo 0)" -gt 0 ] \
+  && ok "quickshell running for $TARGET_USER" || note "no quickshell process for $TARGET_USER (log in to load the widget)"
 
 echo "[sunshine]"
-pacman -Q sunshine >/dev/null 2>&1 && ok "sunshine $(pacman -Q sunshine | awk '{print $2}')" || bad "sunshine not installed"
-systemctl --user --machine="$TARGET_USER@.host" is-enabled app-dev.lizardbyte.app.Sunshine.service >/dev/null 2>&1 \
-  && ok "sunshine unit enabled" || note "sunshine unit enable state needs a login session to confirm"
+if pacman -Q sunshine >/dev/null 2>&1; then
+  ok "sunshine $(pacman -Q sunshine | awk '{print $2}')"
+  conf="$TARGET_HOME/.config/sunshine/sunshine.conf"
+  [ -f "$conf" ] && ok "config: $(tr '\n' ' ' < "$conf" | sed 's/#[^ ]*//g' | tr -s ' ')" || bad "sunshine.conf missing"
+  wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
+  [ -L "$wants" ] && ok "unit wired into $TARGET_USER's graphical session" || bad "sunshine unit not wired into graphical-session.target"
+  ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || note "web UI not listening yet (starts with the desktop session)"
+else
+  bad "sunshine not installed"
+fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; fi
