@@ -57,6 +57,7 @@ log "session units (virtual monitor, lock at boot)"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/vkms-output"    "$TARGET_HOME/.local/bin/vkms-output"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/lock-at-boot"   "$TARGET_HOME/.local/bin/lock-at-boot"
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/stream-mode"    "$TARGET_HOME/.local/bin/stream-mode"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/vkms-output.service"  "$TARGET_HOME/.config/systemd/user/"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/lock-at-boot.service" "$TARGET_HOME/.config/systemd/user/"
@@ -66,6 +67,9 @@ log "sunshine: capture the virtual monitor"
 SUNSHINE_UNIT=app-dev.lizardbyte.app.Sunshine.service
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/sunshine"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-kde.conf" "$TARGET_HOME/.config/sunshine/sunshine.conf"
+# a stream takes the display over: one session means one pointer, so the streamed
+# screen is only controllable if the physical panel is off while streaming
+install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" "$TARGET_HOME/.config/sunshine/apps.json"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-after-vkms.conf" \
         "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d/after-vkms.conf"

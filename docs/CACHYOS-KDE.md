@@ -55,3 +55,18 @@ over the sway design in `docs/REMOTE-DESKTOP.md` — no second seat, no seat tag
 libinput filtering. Audio capture is untested. Moonlight pairing is untested from
 this host (no client available): the encoder list resolves to `h264_vaapi` /
 `hevc_vaapi` / `av1_vaapi` on the Intel iGPU, since NVENC is dead on Pascal.
+
+## Controlling the streamed screen (2026-11-27, second round)
+
+A virtual output alone is not a usable remote desktop: one Plasma session has **one
+pointer**, and it stays on whichever screen the user is on. Streaming Virtual-1 while
+DP-3 is also enabled gives a picture of an empty screen and a cursor you cannot move.
+
+So a stream takes the display over. `files/kde/apps.json` installs a global
+`prep-cmd`: `stream-mode start` disables the physical panel when a client connects,
+which forces the pointer, window focus and all new windows onto Virtual-1;
+`stream-mode stop` brings the panel back and bounces the virtual output so KWin
+relocates windows to the physical screen again.
+
+Verified by disabling DP-3 and screenshotting the result: the Plasma panel, open
+windows and the cursor all live on Virtual-1 at 1920x1080 and are clickable.
