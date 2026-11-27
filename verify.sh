@@ -95,14 +95,21 @@ if jq -e '.bar.layout.right[]? | select(.id == "ayn.thermal")' "$TARGET_HOME/.co
 else
   bad "bar widget not in shell.json"
 fi
-[ -d /usr/share/omarchy ] && [ "$(as_user pgrep -c quickshell 2>/dev/null || echo 0)" -gt 0 ] \
-  && ok "quickshell running for $TARGET_USER" || note "no quickshell process for $TARGET_USER (log in to load the widget)"
+if pgrep -u "$TARGET_USER" -c quickshell >/dev/null 2>&1; then
+  ok "quickshell running for $TARGET_USER — widget is live"
+else
+  note "no quickshell process for $TARGET_USER (log in to load the widget)"
+fi
 
 echo "[sunshine]"
 if pacman -Q sunshine >/dev/null 2>&1; then
   ok "sunshine $(pacman -Q sunshine | awk '{print $2}')"
   conf="$TARGET_HOME/.config/sunshine/sunshine.conf"
-  [ -f "$conf" ] && ok "config: $(tr '\n' ' ' < "$conf" | sed 's/#[^ ]*//g' | tr -s ' ')" || bad "sunshine.conf missing"
+  if [ -f "$conf" ]; then
+    ok "config: $(grep -vE '^\s*(#|$)' "$conf" | tr '\n' ' ')"
+  else
+    bad "sunshine.conf missing"
+  fi
   wants="$TARGET_HOME/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
   [ -L "$wants" ] && ok "unit wired into $TARGET_USER's graphical session" || bad "sunshine unit not wired into graphical-session.target"
   ss -tlnH 'sport = :47990' | grep -q . && ok "web UI listening on :47990" || note "web UI not listening yet (starts with the desktop session)"
