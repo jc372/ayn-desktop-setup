@@ -44,29 +44,40 @@ hidden — `gio mount -l` shows only bare drives. The fix is `x-gvfs-show` (plus
 `systemctl daemon-reload` and a remount. Verify with `gio mount -l`, which should
 grow a `Volume(0): Data` / `Mount(0): Data -> file:///mnt/data` entry.
 
-## Multiple users at once
+## Multiple users at once — what does NOT work
 
-Omarchy is single-session by design: `omarchy system` offers only logout / reboot /
-shutdown / lock, and SDDM hands the seat to one graphical session at a time. That
-is a UI gap, not a limitation — SDDM implements org.freedesktop.DisplayManager.Seat
-with `CanSwitch = true`, so fast user switching works with one D-Bus call:
+Omarchy is single-session by design (`omarchy system` offers only logout / reboot /
+shutdown / lock) and SDDM hands the seat to one graphical session at a time. Do not
+"fix" that with SDDM's `SwitchToGreeter`: on this machine it wedges the display.
 
-    busctl call org.freedesktop.DisplayManager \
-      /org/freedesktop/DisplayManager/Seat0 \
-      org.freedesktop.DisplayManager.Seat SwitchToGreeter
+    sddm-helper: Failed to take control of "/dev/tty1" ("jc"): Operation not permitted
+    sddm: Greeter stopped. SDDM::Auth::HELPER_TTY_ERROR
+    sddm: Jumping to VT 1
 
-`files/omarchy-switch-user` does exactly that and the installer binds it to
-`SUPER + ALT + S`. The greeter appears on a spare VT, the inviter's session keeps
-running, and the second account logs in on another VT. Come back with
-Ctrl+Alt+F1..F4 (Hyprland passes the VT switch to logind), or from the other
-session:
+SDDM starts the greeter on VT1, which the autologin session already occupies, cannot
+take it over, jumps there anyway, and leaves seat0 with **no active session**.
+Hyprland stays alive and answers its IPC socket, but owns no DRM master, so the
+panel shows a frozen frame. Symptom: SSH fine, `loginctl show-seat seat0` has an
+empty ActiveSession, `hyprctl monitors` still lists both outputs.
 
-    busctl call org.freedesktop.DisplayManager /org/freedesktop/DisplayManager/Seat0 \
-      org.freedesktop.DisplayManager.Seat SwitchToUser ss <user> ""
+Recovery (no reboot): `sudo systemctl restart sddm` — autologin brings the user back
+on a fresh session; running applications are lost. Neither `loginctl activate <id>`
+nor `chvt 1` restores a session that logind has already dropped.
 
-Keep in mind shared *state* while two users are live: each has their own
-PipeWire/D-Bus/Steam session, and a Steam library owned by one user is not
-writable by the other (fix with a shared directory + group if that matters).
+The VT-collision is structural here: with autologin there is no greeter at boot, so
+the session inherits SDDM's display VT (1), and a later greeter asks for the same VT.
+
+The safe way to have two people logged in: give the second user their own VT and
+their own compositor — Ctrl+Alt+F3 for a getty, log in there, then
+
+    uwsm start -e -D Hyprland hyprland.desktop
+
+Both sessions keep running; flip between them with Ctrl+Alt+F1 / Ctrl+Alt+F3. This
+never asks SDDM to move the seat. (Not yet exercised on this box — test the VT switch
+first; it is the only piece that can surprise you.)
+
+Shared state caveat: each user gets their own PipeWire, D-Bus and Steam session, and
+a library owned by one user is not writable by the other (needs a shared group dir).
 
 ## Virtual monitor
 

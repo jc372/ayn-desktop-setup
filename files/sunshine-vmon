@@ -21,7 +21,8 @@ hctl() { timeout 5 hyprctl "$@" 2>/dev/null; }
 # hyprctl needs the instance signature; a systemd user unit does not always
 # inherit it, so fall back to the only compositor instance under $XDG_RUNTIME_DIR.
 if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-  inst=$(ls -1 "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr" 2>/dev/null | head -1)
+  # a killed compositor leaves its old directory behind, so take the newest one
+  inst=$(ls -1t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr" 2>/dev/null | head -1)
   [ -n "$inst" ] && export HYPRLAND_INSTANCE_SIGNATURE="$inst"
 fi
 
