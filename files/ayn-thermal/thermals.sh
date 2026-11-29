@@ -1,7 +1,8 @@
 #!/bin/sh
 # ayn thermal readout: one line "cpu gpu fanmax fanlist pwr util vram"
 # CPU package temp: coretemp temp1_input; fans: nct6799 fan*_input;
-# GPU: nvidia-smi. Prints nothing for a missing source (never errors).
+# GPU: the Arc B580 (xe driver) hwmon — pkg temp + watts from the energy counter.
+# Prints nothing for a missing source (never errors).
 cpu=""
 fanmax=0
 fanlist=""
@@ -22,14 +23,32 @@ for d in /sys/class/hwmon/hwmon*; do
     done
   fi
 done
+# GPU: no nvidia-smi any more (the GTX 1070 is out, the B580 is a xe card). Its hwmon
+# has temp*_label=pkg and a cumulative energy counter; watts come from the delta
+# between two polls, cached in /tmp. util/vram have no hwmon source on xe, so they
+# stay "?" rather than being invented.
 gpu=""; pwr=""; util=""; vram=""
-if command -v nvidia-smi >/dev/null 2>&1; then
-  line=$(nvidia-smi --query-gpu=temperature.gpu,power.draw,utilization.gpu,memory.used --format=csv,noheader,nounits 2>/dev/null | head -1)
-  if [ -n "$line" ]; then
-    gpu=$(echo "$line" | cut -d, -f1 | tr -d ' ')
-    pwr=$(echo "$line" | cut -d, -f2 | tr -d ' ')
-    util=$(echo "$line" | cut -d, -f3 | tr -d ' ')
-    vram=$(echo "$line" | cut -d, -f4 | tr -d ' ')
+for d in /sys/class/drm/card*/device/hwmon/hwmon*; do
+  [ -r "$d/name" ] || continue
+  [ "$(cat "$d/name" 2>/dev/null)" = "xe" ] || continue
+  for t in "$d"/temp*_label; do
+    [ -r "$t" ] || continue
+    if [ "$(cat "$t" 2>/dev/null)" = "pkg" ]; then
+      gpu=$(( $(cat "${t%_label}_input" 2>/dev/null) / 1000 ))
+      break
+    fi
+  done
+  if [ -r "$d/energy1_input" ]; then
+    now=$(date +%s%N); e=$(cat "$d/energy1_input" 2>/dev/null)
+    pe=""; pn=""
+    [ -r /tmp/.ayn-thermal-energy ] && read -r pe pn < /tmp/.ayn-thermal-energy
+    if [ -n "$pe" ] && [ -n "$pn" ]; then
+      dt=$(( (now - pn) / 1000000 ))          # ms
+      # uJ/ms = mW, so divide by 1000 for watts
+      [ "$dt" -ge 500 ] && pwr=$(( (e - pe) / dt / 1000 ))
+    fi
+    printf '%s %s\n' "$e" "$now" > /tmp/.ayn-thermal-energy 2>/dev/null
   fi
-fi
+  break
+done
 echo "cpu=${cpu:-?} gpu=${gpu:-?} fanmax=$fanmax fans=${fanlist# } pwr=${pwr:-?} util=${util:-?} vram=${vram:-?}"

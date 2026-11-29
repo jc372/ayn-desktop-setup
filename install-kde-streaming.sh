@@ -2,10 +2,10 @@
 # install-kde-streaming.sh — Sunshine with a VKMS virtual monitor on KDE Plasma (Wayland).
 #
 # This is the KDE counterpart to the sway/headless design in docs/REMOTE-DESKTOP.md.
-# KWin cannot capture a virtual output through wlr-screencopy (it is not wlroots) and
-# this Sunshine build has no portal backend, so the virtual monitor has to be a real
-# DRM device: VKMS. KWin drives it as an ordinary output and Sunshine captures it
-# with capture=kms.
+# Capture is capture=kwin (KWin ScreenCast over PipeWire); the "virtual monitor" is a
+# KWin output created by krfb-virtualmonitor at stream time (sunshine-vmon-start/stop).
+# VKMS is retired: capture=kms cannot see a KWin virtual output. --vkms survives only
+# as a dead opt-in for old layouts.
 #
 # Usage: sudo ./install-kde-streaming.sh [--user jc]
 # Idempotent: safe to re-run.
@@ -47,7 +47,7 @@ log "desktop user: $TARGET_USER ($TARGET_HOME)"
 # the physical panel off makes plasmashell re-flow and re-assign its panel, clamped
 # to the virtual screen's width. Capturing the physical panel keeps one display, one
 # pointer and one layout intact (the laptop situation, where this just works).
-if [ "${1:-}" = "--vkms" ] || [ "${WANT_VKMS:-0}" = "1" ]; then
+if [ "${WANT_VKMS:-0}" = "1" ]; then
 log "vkms virtual DRM device (opt-in)"
 install -m 644 "$FILES/vkms.conf" /etc/modules-load.d/vkms.conf
 modprobe vkms
@@ -64,11 +64,15 @@ fi
 # ---- 2. session-start wiring ------------------------------------------------
 log "session units (virtual monitor, lock at boot)"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$TARGET_HOME/.local/bin"
-install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/vkms-output"    "$TARGET_HOME/.local/bin/vkms-output"
+if [ "${WANT_VKMS:-0}" = "1" ]; then
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/vkms-output"  "$TARGET_HOME/.local/bin/vkms-output"
+fi
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/lock-at-boot"   "$TARGET_HOME/.local/bin/lock-at-boot"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 755 "$FILES/stream-mode"    "$TARGET_HOME/.local/bin/stream-mode"
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user"
-install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/vkms-output.service"  "$TARGET_HOME/.config/systemd/user/"
+if [ "${WANT_VKMS:-0}" = "1" ]; then
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/vkms-output.service" "$TARGET_HOME/.config/systemd/user/"
+fi
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/lock-at-boot.service" "$TARGET_HOME/.config/systemd/user/"
 
 # ---- 3. Sunshine -----------------------------------------------------------
@@ -86,9 +90,12 @@ install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-kde.conf" "$
 # a stream takes the display over: one session means one pointer, so the streamed
 # screen is only controllable if the physical panel is off while streaming
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/apps.json" "$TARGET_HOME/.config/sunshine/apps.json"
-install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d"
-install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-after-vkms.conf" \
-        "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d/after-vkms.conf"
+# capture=kwin + krfb needs no vkms ordering; the drop-in only exists for the opt-in path
+if [ "${WANT_VKMS:-0}" = "1" ]; then
+  install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d"
+  install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-after-vkms.conf" \
+          "$TARGET_HOME/.config/systemd/user/$SUNSHINE_UNIT.d/after-vkms.conf"
+fi
 
 # ---- 4. autologin (the session must exist without anyone at the keyboard) ---
 log "autologin"
@@ -114,7 +121,10 @@ bash "$FILES/70-kwin-placement.sh" || echo "    !! could not set placement (no s
 # ---- 6. enable units -------------------------------------------------------
 log "enable user units"
 user_ctl daemon-reload
-user_ctl enable vkms-output.service lock-at-boot.service "$SUNSHINE_UNIT" 2>&1 | sed 's/^/    /' || true
+enable_units="lock-at-boot.service $SUNSHINE_UNIT"
+[ "${WANT_VKMS:-0}" = "1" ] && enable_units="vkms-output.service $enable_units"
+# shellcheck disable=SC2086
+user_ctl enable $enable_units 2>&1 | sed 's/^/    /' || true
 
 log "done"
 cat <<EOF
