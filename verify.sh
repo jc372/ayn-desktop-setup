@@ -82,14 +82,19 @@ else
 fi
 
 echo "[gpu]"
-if nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1; then
-  ok "nvidia: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
-  ok "$(nvidia-smi --query-gpu=pstate,temperature.gpu,power.draw,utilization.gpu --format=csv,noheader | sed 's/^/now: /')"
+if lspci -nn 2>/dev/null | grep -qi '8086:e20b'; then
+  ok "Arc B580 present ($(lspci -nnk -s 03:00.0 2>/dev/null | sed -n 's/.*Kernel driver in use: //p'))"
 else
-  bad "nvidia-smi failed"
+  note "no Arc B580 on this host"
 fi
-vulkaninfo --summary 2>/dev/null | grep -q 'NVIDIA GeForce' && ok "vulkan enumerates the NVIDIA GPU" || bad "no NVIDIA Vulkan device"
+vulkaninfo --summary 2>/dev/null | grep -q 'B580' && ok "vulkan enumerates the Arc B580" || bad "no B580 Vulkan device"
+vainfo --display drm --device /dev/dri/renderD129 2>/dev/null | grep -q 'VAEntrypointEncSlice'   && ok "VAAPI encodes on renderD129" || note "no VAAPI encode on renderD129 (panel still on the iGPU?)"
 [ -e /dev/dri/renderD128 ] && ok "DRM render nodes present" || bad "no /dev/dri/renderD*"
+if command -v nvidia-smi >/dev/null 2>&1; then
+  bad "nvidia-smi still installed (the NVIDIA card is gone)"
+else
+  ok "no NVIDIA userspace left"
+fi
 
 echo "[fans / nct6775]"
 tach=""

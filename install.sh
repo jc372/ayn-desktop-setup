@@ -59,9 +59,12 @@ user_systemctl() { run_user systemctl --user "$@"; }
 
 # ---- 1. packages -----------------------------------------------------------
 log "packages"
-PKGS=(openssh tailscale sunshine python-hid python-nvidia-ml-py python-dbus
-      python-gobject vulkan-tools libva-utils mesa-utils ffmpeg usbutils
-      lm_sensors jq nvidia-prime)
+# Intel box: no NVIDIA driver stack. The B580 needs the Intel media/GL/Vulkan/OpenCL
+# stack (python-nvidia-ml-py is only useful with an NVIDIA card, for trcc's GPU sensor).
+PKGS=(openssh tailscale sunshine python-hid python-dbus
+      python-gobject vulkan-tools vulkan-intel libva-utils mesa-utils ffmpeg usbutils
+      lm_sensors jq intel-media-driver intel-gpu-tools intel-compute-runtime
+      level-zero-loader)
 pacman -S --needed --noconfirm "${PKGS[@]}"
 
 # ---- 2. services -----------------------------------------------------------
