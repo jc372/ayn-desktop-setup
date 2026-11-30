@@ -82,8 +82,11 @@ else
 fi
 
 echo "[gpu]"
-if lspci -nn 2>/dev/null | grep -qi '8086:e20b'; then
-  ok "Arc B580 present ($(lspci -nnk -s 03:00.0 2>/dev/null | sed -n 's/.*Kernel driver in use: //p'))"
+# grep -q in a pipeline trips pipefail via SIGPIPE (same trap as the sunshine log
+# check below): read the output into a variable first.
+arc=$(lspci -nn 2>/dev/null | grep -i '8086:e20b' || true)
+if [ -n "$arc" ]; then
+  ok "Arc B580 present: $arc ($(lspci -nnk -s 03:00.0 2>/dev/null | sed -n 's/.*Kernel driver in use: //p'))"
 else
   note "no Arc B580 on this host"
 fi
