@@ -4,27 +4,27 @@
  },
  "services": {
   "gyrom": {
-   "label": "Gyro-M 125B-A6B \u00b7 131k",
+   "label": "Gyro-M 125B \u00b7 131k",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/gyro-m-32k.json",
-   "port": 8080,
-   "persistent": true,
-   "unit": "strata-gyrom.service",
-   "desc": "TQ2_0 92 GB, streamed experts + full pinned-RAM mirror, 22-35 tok/s, 30k ctx verified"
+   "port": 8081,
+   "desc": "TQ2_0 92 GB, streams from SSD, 22-35 tok/s \u2014 bigger quant, slower"
   },
   "gyros": {
    "label": "Gyro-S \u00b7 131k resident",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/gyro-s-128k-mm.json",
-   "port": 8081,
+   "port": 8082,
    "desc": "TQ1_0 58.5 GB fully RAM-resident, 0 file reads, 41-46 tok/s"
   },
   "coder": {
-   "label": "Coder IQ1_M \u00b7 32k",
+   "label": "Coder \u00b7 131k resident (default)",
    "engine": "strata",
-   "profile": "/home/hermes/.local/state/strata/launch/iq1_m-32k.json",
-   "port": 8082,
-   "desc": "coder-tuned 58 GB, 32k"
+   "profile": "/home/hermes/.local/state/strata/launch/coder-131k-mm.json",
+   "port": 8080,
+   "persistent": true,
+   "unit": "strata-coder.service",
+   "desc": "58.4 GB IQ1_M, 4.01 bpw, fully resident (0 file reads), 43-53 tok/s, tool calls verified"
   },
   "llama8": {
    "label": "Qwen3-8B \u00b7 llama.cpp",
@@ -53,8 +53,8 @@
  },
  "profile_sets": {
   "big-m": {
-   "label": "Gyro-M only",
-   "desc": "Biggest model, 131k context. One card, 27 GiB pinned mirror.",
+   "label": "Gyro-M 125B",
+   "desc": "Bigger quant (92 GB, streams from SSD), 22-35 tok/s.",
    "on": [
     "gyrom"
    ],
@@ -81,8 +81,8 @@
    ]
   },
   "coder": {
-   "label": "Coder",
-   "desc": "Coding-tuned Gyro variant, 32k.",
+   "label": "Coder 131k (default)",
+   "desc": "Tool + coding model, fully resident, 0 disk reads.",
    "on": [
     "coder"
    ],
