@@ -41,6 +41,37 @@ re-pin the panel through PlasmaShell's scripting API:
 If the panel is ever left on the wrong screen, the same snippet repairs it, and a
 `kquitapp6 plasmashell && setsid plasmashell &` forces a clean rebuild.
 
+### When the desk screen stays blank after a stream
+
+Sunshine runs an app's `undo` command when the app is closed — **not** when a Moonlight
+client simply disconnects (the app stays "running" on the host) and not when Sunshine
+restarts or crashes. `sunshine-vmon-stop` then never fires: `krfb-virtualmonitor` keeps
+running, DP-3 stays disabled, and the monitor at the desk shows "no signal" while
+Plasma, Sunshine and the session are all perfectly healthy. Seen on 2026-11-30 after a
+22:26 disconnect left the panel dark until the next afternoon.
+
+`sunshine-vmon-guard` (systemd timer, every 2 min) reconciles it:
+
+    no layout state + no krfb      -> nothing to do
+    layout state + krfb gone       -> stale: run sunshine-vmon-stop now
+    layout state + krfb, no client -> tear down after 3 runs (~6 min without a
+                                      Moonlight control connection on 47984/47989/48010)
+    krfb without layout state      -> orphan: kill it and restore
+
+The layout-state file (`$XDG_RUNTIME_DIR/sunshine-vmon-layout.json`) is what makes this
+safe: it only exists because a virtual-monitor stream started, so the guard never fights
+a monitor the user disabled by hand in the display settings.
+
+Heal by hand at any time:
+
+    sudo systemctl start sunshine-vmon-guard.service
+    sudo -u jc env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 \
+         DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus /usr/local/bin/sunshine-vmon-stop
+
+Remotes as the desk user: `hermes` connects over SSH and cannot open jc's Wayland socket,
+so `kscreen-doctor` must be run through `sudo -u jc env ...` — called directly it aborts
+(SIGABRT, empty output, exit 134) and looks like a broken tool.
+
 ## Dead ends, recorded so they are not repeated
 
 - **VKMS** (`vkms` module, `Virtual-1`) does create a capturable DRM output and Sunshine's

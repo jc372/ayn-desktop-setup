@@ -33,6 +33,13 @@ as_user systemctl --user is-enabled vkms-output.service >/dev/null 2>&1 \
 as_user systemctl --user is-enabled lock-at-boot.service >/dev/null 2>&1 \
   && ok "lock-at-boot.service enabled" || bad "lock-at-boot.service not enabled"
 
+echo "[vmon guard]"
+[ -x /usr/local/bin/sunshine-vmon-guard ] && ok "guard installed" || bad "guard missing"
+systemctl is-enabled sunshine-vmon-guard.timer >/dev/null 2>&1 \
+  && ok "guard timer enabled" || bad "guard timer not enabled"
+systemctl is-active sunshine-vmon-guard.timer >/dev/null 2>&1 \
+  && ok "guard timer active" || bad "guard timer not active"
+
 echo "[sunshine]"
 grep -q '^capture *= *kms' "$H/.config/sunshine/sunshine.conf" 2>/dev/null \
   && ok "capture = kms" || bad "capture not kms"

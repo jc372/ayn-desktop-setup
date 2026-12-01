@@ -1,0 +1,13 @@
+[Unit]
+Description=Heal a stale Sunshine virtual-monitor layout (blank physical screen)
+After=graphical.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+Environment=HOME=@HOME@
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+Environment=WAYLAND_DISPLAY=@WAYLAND_DISPLAY@
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/@UID@/bus
+ExecStart=/usr/local/bin/sunshine-vmon-guard

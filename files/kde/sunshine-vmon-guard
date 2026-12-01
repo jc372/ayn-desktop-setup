@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# sunshine-vmon-guard -- heals a virtual-monitor layout that Sunshine left behind.
+#
+# Why this exists: Sunshine does not run the app's undo command when the Moonlight
+# client merely disconnects (the app stays "running" on the host). sunshine-vmon-stop
+# therefore never fires, the physical output stays disabled and the monitor sits on
+# "no signal" / black even though the desktop is perfectly healthy. Same thing happens
+# if Sunshine dies mid-stream. This guard reconciles the display state on a timer.
+#
+# Cases:
+#   layout state + krfb gone          -> stale, restore at once
+#   layout state + krfb, no client    -> tear down after MAX_IDLE consecutive runs
+#   krfb without layout state         -> orphan, kill it and restore
+#   anything else                     -> no-op
+set -u
+
+RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+STATE="$RT/sunshine-vmon-layout.json"
+LOG="$RT/sunshine-vmon.log"
+IDLE="$RT/sunshine-vmon-idle-count"
+MAX_IDLE="${MAX_IDLE:-3}"     # timer runs every 2 min -> ~6 min with no client
+PORTS='( sport = :47984 or sport = :47989 or sport = :48010
+         or dport = :47984 or dport = :47989 or dport = :48010 )'
+
+note() { printf '%s guard: %s\n' "$(date '+%F %T')" "$*" >>"$LOG" 2>/dev/null
+         logger -t sunshine-vmon-guard -- "$*" 2>/dev/null; }
+
+have_krfb()   { pgrep -f "krfb-virtualmonitor.*--name sunshine-vmon" >/dev/null 2>&1; }
+have_client() { ss -tnH state established "$PORTS" 2>/dev/null | grep -q .; }
+
+if [ ! -f "$STATE" ]; then
+  if have_krfb; then
+    note "orphan krfb without layout state -> restoring"
+    pkill -f "krfb-virtualmonitor.*--name sunshine-vmon"
+    rm -f "$IDLE"
+    exec /usr/local/bin/sunshine-vmon-stop
+  fi
+  rm -f "$IDLE"
+  exit 0
+fi
+
+if ! have_krfb; then
+  note "stale layout (state present, krfb gone) -> restoring"
+  rm -f "$IDLE"
+  exec /usr/local/bin/sunshine-vmon-stop
+fi
+
+if have_client; then
+  rm -f "$IDLE"
+  exit 0
+fi
+
+n=$(cat "$IDLE" 2>/dev/null || echo 0)
+n=$(( n + 1 ))
+echo "$n" > "$IDLE"
+if [ "$n" -ge "$MAX_IDLE" ]; then
+  note "no Moonlight client for $(( n * 2 )) min -> tearing down vmon"
+  rm -f "$IDLE"
+  exec /usr/local/bin/sunshine-vmon-stop
+fi
+exit 0

@@ -84,6 +84,23 @@ log "sunshine: KWin capture backend + virtual-monitor app"
 pacman -S --needed --noconfirm krfb jq >/dev/null || echo "    !! install krfb/jq by hand"
 install -m 755 -o root -g root "$FILES/sunshine-vmon-start" /usr/local/bin/sunshine-vmon-start
 install -m 755 -o root -g root "$FILES/sunshine-vmon-stop"  /usr/local/bin/sunshine-vmon-stop
+# Guard: Sunshine skips the app undo command when a Moonlight client just disconnects
+# (the app stays "running"), so the physical output would stay disabled after the
+# stream ends -- the desk monitor reads "no signal" until someone re-enables it. Same
+# after a Sunshine crash. The timer reconciles the layout on its own.
+install -m 755 -o root -g root "$FILES/sunshine-vmon-guard" /usr/local/bin/sunshine-vmon-guard
+WAYLAND_DISPLAY_NAME=$(as_user bash -c 'ls /run/user/$UID/wayland-* 2>/dev/null | head -1' | xargs -r basename 2>/dev/null)
+WAYLAND_DISPLAY_NAME=${WAYLAND_DISPLAY_NAME:-wayland-0}
+for unit in sunshine-vmon-guard.service; do
+  sed -e "s|@USER@|$TARGET_USER|g" -e "s|@HOME@|$TARGET_HOME|g" \
+      -e "s|@UID@|$TARGET_UID|g" -e "s|@WAYLAND_DISPLAY@|$WAYLAND_DISPLAY_NAME|g" \
+      "$FILES/$unit" > "/etc/systemd/system/$unit"
+  chmod 644 "/etc/systemd/system/$unit"
+done
+install -m 644 "$FILES/sunshine-vmon-guard.timer" /etc/systemd/system/sunshine-vmon-guard.timer
+systemctl daemon-reload
+systemctl enable --now sunshine-vmon-guard.timer
+echo "    guard timer: $(systemctl is-active sunshine-vmon-guard.timer) ($WAYLAND_DISPLAY_NAME)"
 SUNSHINE_UNIT=app-dev.lizardbyte.app.Sunshine.service
 install -d -o "$TARGET_USER" -g "$TARGET_USER" "$TARGET_HOME/.config/sunshine"
 install -o "$TARGET_USER" -g "$TARGET_USER" -m 644 "$FILES/sunshine-kde.conf" "$TARGET_HOME/.config/sunshine/sunshine.conf"
@@ -129,5 +146,6 @@ user_ctl enable $enable_units 2>&1 | sed 's/^/    /' || true
 log "done"
 cat <<EOF
     Verify with:  sudo ./verify-kde-streaming.sh $TARGET_USER
+    Blank desk screen after streaming?  sudo systemctl start sunshine-vmon-guard.service
     Sunshine web UI: https://$(hostname):47990  (set credentials on first visit)
 EOF

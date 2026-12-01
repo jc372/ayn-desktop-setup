@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic Sunshine virtual-monitor layout guard
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+AccuracySec=30s
+Unit=sunshine-vmon-guard.service
+
+[Install]
+WantedBy=timers.target
