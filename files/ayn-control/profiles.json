@@ -1,0 +1,147 @@
+{
+ "auth": {
+  "enabled": true
+ },
+ "services": {
+  "gyrom": {
+   "label": "Gyro-M 125B-A6B \u00b7 131k",
+   "engine": "strata",
+   "profile": "/home/hermes/.local/state/strata/launch/gyro-m-32k.json",
+   "port": 8080,
+   "persistent": true,
+   "unit": "strata-gyrom.service",
+   "desc": "TQ2_0 92 GB, streamed experts + full pinned-RAM mirror, 22-35 tok/s, 30k ctx verified"
+  },
+  "gyros": {
+   "label": "Gyro-S \u00b7 131k resident",
+   "engine": "strata",
+   "profile": "/home/hermes/.local/state/strata/launch/gyro-s-128k-mm.json",
+   "port": 8081,
+   "desc": "TQ1_0 58.5 GB fully RAM-resident, 0 file reads, 41-46 tok/s"
+  },
+  "coder": {
+   "label": "Coder IQ1_M \u00b7 32k",
+   "engine": "strata",
+   "profile": "/home/hermes/.local/state/strata/launch/iq1_m-32k.json",
+   "port": 8082,
+   "desc": "coder-tuned 58 GB, 32k"
+  },
+  "llama8": {
+   "label": "Qwen3-8B \u00b7 llama.cpp",
+   "engine": "llama",
+   "model": "/mnt/data/models/Qwen3-8B-Q4_K_M.gguf",
+   "port": 8083,
+   "ctx": 16384,
+   "desc": "small fast card-filler / smoke test"
+  },
+  "llama27": {
+   "label": "Qwen3.8-27B \u00b7 llama.cpp",
+   "engine": "llama",
+   "model": "/mnt/data/models/Qwen3.8-27B-UD-Q4_K_M.gguf",
+   "port": 8084,
+   "ctx": 32768,
+   "desc": "27B Q4 needs ~17 GB > one card: partial offload"
+  },
+  "llama35": {
+   "label": "Qwen3.6-35B-A3B \u00b7 llama.cpp",
+   "engine": "llama",
+   "model": "/mnt/data/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "port": 8085,
+   "ctx": 32768,
+   "desc": "MoE 35B, A3B active: good CPU/GPU split"
+  }
+ },
+ "profile_sets": {
+  "big-m": {
+   "label": "Gyro-M only",
+   "desc": "Biggest model, 131k context. One card, 27 GiB pinned mirror.",
+   "on": [
+    "gyrom"
+   ],
+   "off": [
+    "gyros",
+    "coder",
+    "llama8",
+    "llama27",
+    "llama35"
+   ]
+  },
+  "quick-s": {
+   "label": "Gyro-S resident",
+   "desc": "Fits entirely in RAM, zero file reads, fastest decode.",
+   "on": [
+    "gyros"
+   ],
+   "off": [
+    "gyrom",
+    "coder",
+    "llama8",
+    "llama27",
+    "llama35"
+   ]
+  },
+  "coder": {
+   "label": "Coder",
+   "desc": "Coding-tuned Gyro variant, 32k.",
+   "on": [
+    "coder"
+   ],
+   "off": [
+    "gyrom",
+    "gyros",
+    "llama8",
+    "llama27",
+    "llama35"
+   ]
+  },
+  "dual": {
+   "label": "Two models at once",
+   "desc": "Gyro-M + Gyro-S on separate ports. Needs the second card or a lot of patience.",
+   "on": [
+    "gyrom",
+    "gyros"
+   ],
+   "off": [
+    "coder",
+    "llama8",
+    "llama27",
+    "llama35"
+   ]
+  },
+  "idle": {
+   "label": "Free the cards",
+   "desc": "Stop every model server, leave the desktop alone.",
+   "on": [],
+   "off": [
+    "gyrom",
+    "gyros",
+    "coder",
+    "llama8",
+    "llama27",
+    "llama35"
+   ]
+  }
+ },
+ "links": [
+  {
+   "label": "Gyro-M API",
+   "url": "http://{host}:8080/v1/models",
+   "hint": "OpenAI-compatible, 131k"
+  },
+  {
+   "label": "Gyro-S API",
+   "url": "http://{host}:8081/v1/models",
+   "hint": "131k resident, when started"
+  },
+  {
+   "label": "llama.cpp 8B UI",
+   "url": "http://{host}:8083/",
+   "hint": "web chat when that server runs"
+  },
+  {
+   "label": "Legion control",
+   "url": "https://100.70.198.44:8190/",
+   "hint": "the 3070 Ti box"
+  }
+ ]
+}
