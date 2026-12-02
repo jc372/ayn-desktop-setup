@@ -2,7 +2,9 @@
 
 One page to decide what the Arc cards are doing: big models, several models, or nothing.
 
-- URL: `https://<ayn>:8191` (basic auth `hermes:<password from install>`)
+- URL: `https://<ayn>:8191` — no login: the page is internal (ufw allows 192.168.60.0/24 and tailscale0
+  only, same as Legion's panel). Re-enable the prompt with `"auth": {"enabled": true}` in profiles.json
+  (the credentials file is `user:pass`).
 - Code: `/opt/ayn-control/panel.py`, config `/etc/ayn-control/profiles.json` (+ `extra.json` for servers created in the UI)
 - Unit: `ayn-control.service` (root), drives model servers through `systemctl --user -M hermes@.host`
 

@@ -1,6 +1,6 @@
 {
  "auth": {
-  "enabled": true
+  "enabled": false
  },
  "services": {
   "gyrom": {
