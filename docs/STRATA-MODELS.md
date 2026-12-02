@@ -49,3 +49,9 @@ Then copy `files/ayn-control/profiles/iq3s-64k.json` into `~/.local/state/strata
 Quality smoke (tool call + two generated functions executed against unit tests, temperature 0):
 all three models pass 3/3; Coder used fewer reasoning tokens (1395 vs 1658) and answered the longer task in 29.6 s
 vs 35.0 s. So IQ3_S buys breadth of knowledge, not better coding per second — and it costs 23 GB more RAM.
+
+## Default model
+
+Gyro-S (TQ1_0, 58.5 GB, 131k resident) is the boot default: `strata-gyros.service`, enabled in the user
+manager, serving :8080. The Coder IQ1_M unit (`strata-coder.service`) stays installed but disabled — one
+click on the panel's `coder` card takes the port back. Both cannot hold :8080 or fit in RAM at the same time.

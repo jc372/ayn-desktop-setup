@@ -11,20 +11,20 @@
    "desc": "TQ2_0 92 GB, streams from SSD, 22-35 tok/s \u2014 bigger quant, slower"
   },
   "gyros": {
-   "label": "Gyro-S \u00b7 131k resident",
+   "label": "Gyro-S \u00b7 131k resident (default)",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/gyro-s-128k-mm.json",
    "port": 8080,
-   "desc": "TQ1_0 58.5 GB fully RAM-resident, 0 file reads, 41-46 tok/s"
+   "desc": "TQ1_0 58.5 GB fully RAM-resident, 0 file reads, 41-46 tok/s \u2014 passed the user's code tests",
+   "persistent": true,
+   "unit": "strata-gyros.service"
   },
   "coder": {
-   "label": "Coder \u00b7 131k resident (default)",
+   "label": "Coder \u00b7 131k resident",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/coder-131k-mm.json",
    "port": 8080,
-   "persistent": true,
-   "unit": "strata-coder.service",
-   "desc": "58.4 GB IQ1_M, 4.01 bpw, fully resident (0 file reads), 43-53 tok/s, tool calls verified"
+   "desc": "58.4 GB IQ1_M, 4.01 bpw, fully resident, 43-53 tok/s, tool calls verified"
   },
   "llama8": {
    "label": "Qwen3-8B \u00b7 llama.cpp",
@@ -75,7 +75,7 @@
    ]
   },
   "quick-s": {
-   "label": "Gyro-S resident",
+   "label": "Gyro-S resident (default)",
    "desc": "Fits entirely in RAM, zero file reads, fastest decode.",
    "on": [
     "gyros"
@@ -90,7 +90,7 @@
    ]
   },
   "coder": {
-   "label": "Coder 131k (default)",
+   "label": "Coder 131k",
    "desc": "Tool + coding model, fully resident, 0 disk reads.",
    "on": [
     "coder"

@@ -1,0 +1,15 @@
+[Unit]
+Description=Strata Gyro-S 125B-A6B inference server (B580 SYCL, 131k resident, :8080)
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hermes
+ExecStart=/home/hermes/.local/bin/strata serve --profile /home/hermes/.local/state/strata/launch/gyro-s-128k-mm.json --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
