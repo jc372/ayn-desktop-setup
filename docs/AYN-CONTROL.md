@@ -36,3 +36,11 @@ separate server). `dual` still means two independent servers on different ports.
   (`allow 8191/tcp from ...` is rejected).
 - The GPU needs ~1 GB free VRAM; a running game makes strata exit with "this card cannot hold even
   the smallest start" and the panel will say started-but-not-answering.
+
+## Servers and ports
+
+Every Strata model is served on **:8080** — one endpoint, whichever model is loaded. `shared_port` in
+`profiles.json` decides it; a service's own `port` field is ignored for the Strata engine (llama.cpp
+entries keep theirs). Starting a model stops whatever else holds :8080 first, so the page never produces
+two servers on the same port. The **Unload :8080** button (next to the Servers heading) stops every Strata
+server, whatever its key, and leaves the port free — that is the "get it off the GPU" button.

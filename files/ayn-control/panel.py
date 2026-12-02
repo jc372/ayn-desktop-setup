@@ -247,7 +247,7 @@ def gpus():
         cards.append({"pci": pci, "driver": drv, "name": name,
                       "total_gb": round(tot, 2) if tot else None,
                       "used_gb": round(used, 2),
-                      "free_gb": round(tot - used, 2) if tot else None,
+                      "free_gb": round(max(0.0, tot - used), 2) if tot else None,
                       "pct": round(100 * used / tot, 1) if tot else None,
                       "procs": plist[:6]})
     CARD_CACHE.update({"t": now, "v": cards})
@@ -433,25 +433,51 @@ def start_service(key, svc, peer=False, ctx=None):
 
 def act(key, action, peer=False, ctx=None):
     conf = load_conf()
+    if key == "__unload":
+        key = next((k for k, s in conf.get("services", {}).items() if s.get("engine") == "strata"), key)
     svc = conf.get("services", {}).get(key)
     if not svc:
         return {"ok": False, "log": ["unknown server " + key]}, 404
+    svc = dict(svc)
+    shared = int(conf.get("shared_port") or 8080)
+    if svc.get("engine") == "strata":
+        svc["port"] = shared
     if not LOCK.acquire(blocking=False):
         return {"ok": False, "log": ["another change is already running"]}, 409
     try:
         log = []
         if action == "stop":
             rc, out, err = userctl("stop", unit_of(svc, key))
-            ok = wait_down(svc, key, 30)
+            ok = wait_down(svc, key, 90)
             log.append("stop %s: rc=%s %s" % (key, rc, (out or err)[:200]))
+            for k2, s2 in conf.get("services", {}).items():
+                p2 = shared if s2.get("engine") == "strata" else int(s2.get("port") or 0)
+                if k2 != key and p2 == int(svc["port"]) and is_active(s2, k2) == "active":
+                    userctl("stop", unit_of(s2, k2))
+                    wait_down(s2, k2, 90)
+                    log.append("unloaded %s: freed :%d" % (k2, int(svc["port"])))
             log.append("stopped" if ok else "still " + is_active(svc, key))
             return {"ok": ok, "log": log}, 200
+        if action == "unload":
+            for k2, s2 in conf.get("services", {}).items():
+                p2 = shared if s2.get("engine") == "strata" else int(s2.get("port") or 0)
+                if p2 == int(svc["port"]) and is_active(s2, k2) == "active":
+                    userctl("stop", unit_of(s2, k2))
+                    wait_down(s2, k2, 90)
+                    log.append("unloaded %s" % k2)
+            return {"ok": True, "log": log or ["nothing running on :%d" % int(svc["port"])]}, 200
         if action == "boot":
             on = peer
             rc, out, err = userctl("enable" if on else "disable", unit_of(svc, key))
             return {"ok": rc == 0, "log": ["%s at boot %s: %s" % (key, "on" if on else "off", (out or err)[:200])]}, 200
         if is_active(svc, key) == "active":
             return {"ok": True, "log": [key + " is already running"]}, 200
+        port = int(svc.get("port") or 0)
+        for k2, s2 in conf.get("services", {}).items():
+            if k2 != key and int(s2.get("port") or 0) == port and is_active(s2, k2) == "active":
+                rc2, _o, _e = userctl("stop", unit_of(s2, k2))
+                wait_down(s2, k2, 90)
+                log.append("stop %s: freed :%d" % (k2, port))
         r = start_service(key, svc, peer, ctx)
         log += r["log"]
         ok = r["ok"] and wait_up(svc, key, int(svc["port"]), 900)
@@ -500,6 +526,7 @@ def create(body):
            "desc": body.get("desc") or ""}
     if svc["engine"] == "strata":
         svc["template"] = base["template"]
+        svc["port"] = port = int(conf.get("shared_port") or 8080)
     else:
         svc["model"] = model
     extra = {}
@@ -574,7 +601,7 @@ form button{grid-column:1/-1;background:#238636;border:0;color:#fff;border-radiu
 <div class="grid" id="gpus"></div>
 <h2>Workload sets</h2>
 <div class="profiles" id="sets"></div>
-<h2>Servers</h2>
+<h2>Servers <button class="btn" data-svc="__unload" data-act="unload" style="font-size:12px;padding:3px 10px">Unload :8080</button></h2>
 <table><thead><tr><th>Server</th><th>Engine</th><th>Port</th><th>Context</th><th>Speed</th><th>State</th><th></th></tr></thead><tbody id="svcs"></tbody></table>
 <h2>Model library</h2>
 <table><thead><tr><th>Model</th><th>Size</th><th>Quant</th><th>Serve with</th></tr></thead><tbody id="models"></tbody></table>

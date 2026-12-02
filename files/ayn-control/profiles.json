@@ -7,14 +7,14 @@
    "label": "Gyro-M 125B \u00b7 131k",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/gyro-m-32k.json",
-   "port": 8081,
+   "port": 8080,
    "desc": "TQ2_0 92 GB, streams from SSD, 22-35 tok/s \u2014 bigger quant, slower"
   },
   "gyros": {
    "label": "Gyro-S \u00b7 131k resident",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/gyro-s-128k-mm.json",
-   "port": 8082,
+   "port": 8080,
    "desc": "TQ1_0 58.5 GB fully RAM-resident, 0 file reads, 41-46 tok/s"
   },
   "coder": {
@@ -54,7 +54,7 @@
    "label": "IQ3_S all-experts \u00b7 64k",
    "engine": "strata",
    "profile": "/home/hermes/.local/state/strata/launch/iq3s-64k.json",
-   "port": 8083,
+   "port": 8080,
    "desc": "83.6 GB, all 512 experts, 3.5-bit \u2014 best general knowledge; 38-49 tok/s, 45 GiB resident, leaves ~10 GB RAM"
   }
  },
@@ -167,5 +167,6 @@
    "url": "https://100.70.198.44:8190/",
    "hint": "the 3070 Ti box"
   }
- ]
+ ],
+ "shared_port": 8080
 }
