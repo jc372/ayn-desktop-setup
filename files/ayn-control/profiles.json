@@ -85,7 +85,8 @@
     "coder",
     "llama8",
     "llama27",
-    "llama35"
+    "llama35",
+    "iq3s"
    ]
   },
   "coder": {
@@ -114,7 +115,8 @@
     "coder",
     "llama8",
     "llama27",
-    "llama35"
+    "llama35",
+    "iq3s"
    ]
   },
   "idle": {
@@ -127,7 +129,8 @@
     "coder",
     "llama8",
     "llama27",
-    "llama35"
+    "llama35",
+    "iq3s"
    ]
   },
   "iq3s": {

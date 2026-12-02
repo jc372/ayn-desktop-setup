@@ -80,15 +80,34 @@ def http_json(url, timeout=4):
 
 
 def wait_up(svc, key, port, timeout):
-    end = time.time() + timeout
+    t0 = time.time()
+    end = t0 + timeout
     while time.time() < end:
         st = is_active(svc, key)
         if st == "active" and http_json("http://127.0.0.1:%d/health" % port, 3):
             return True
         if st in ("failed", "inactive"):
             return False
+        if st == "unknown" and time.time() - t0 > 20:
+            return False
         time.sleep(2)
     return False
+
+
+def why_dead(key, n=3):
+    """The last thing the engine said, so the page explains the failure instead of hanging."""
+    lines = []
+    try:
+        with open(os.path.join(PANELDIR, key + ".engine.log"), errors="replace") as f:
+            lines = [l.strip() for l in f.read().splitlines() if l.strip()][-n:]
+    except Exception:
+        pass
+    if not lines:
+        rc, out, err = sh(["sudo", "-u", USER, "env", "XDG_RUNTIME_DIR=/run/user/1001",
+                           "journalctl", "--user", "-u", "ayn-" + key, "-n", "3",
+                           "--no-pager", "-o", "cat"], 20)
+        lines = [l.strip() for l in (out or err).splitlines() if l.strip()][-n:]
+    return "why: " + (" | ".join(l[:170] for l in lines) if lines else "no log from the engine")
 
 
 def wait_down(svc, key, timeout):
@@ -481,7 +500,11 @@ def act(key, action, peer=False, ctx=None):
         r = start_service(key, svc, peer, ctx)
         log += r["log"]
         ok = r["ok"] and wait_up(svc, key, int(svc["port"]), 900)
-        log.append(("ready on :%s" % svc["port"]) if ok else "started but not answering yet (large models take minutes)")
+        if ok:
+            log.append("ready on :%s" % svc["port"])
+        else:
+            log.append("started but not answering yet (large models take minutes)")
+            log.append(why_dead(key))
         return {"ok": ok, "log": log}, 200
     finally:
         LOCK.release()
@@ -502,11 +525,22 @@ def apply_set(setkey):
                 rc, out, err = userctl("stop", unit_of(svcs[k], k))
                 wait_down(svcs[k], k, 30)
                 log.append("stop %s: rc=%s" % (k, rc))
+        on = ps.get("on", [])
+        targets = [int(svcs[k].get("port") or 0) for k in on if k in svcs]
+        for k2, s2 in svcs.items():
+            if k2 not in on and int(s2.get("port") or 0) in targets and is_active(s2, k2) == "active":
+                rc2, _o, _e = userctl("stop", unit_of(s2, k2))
+                wait_down(s2, k2, 90)
+                log.append("stop %s: freed :%d" % (k2, int(s2.get("port") or 0)))
         for k in ps.get("on", []):
             if k in svcs and is_active(svcs[k], k) != "active":
                 r = start_service(k, svcs[k])
                 log += r["log"]
-                log.append("started %s" % k)
+                port = int(svcs[k].get("port") or 0)
+                ok = r["ok"] and wait_up(svcs[k], k, port, 900)
+                log.append(("ready on :%d" % port) if ok else "%s not answering yet" % k)
+                if not ok:
+                    log.append(why_dead(k))
         return {"ok": True, "log": log}, 200
     finally:
         LOCK.release()
